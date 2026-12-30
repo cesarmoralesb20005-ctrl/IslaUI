@@ -116,6 +116,7 @@ instalar)
             [ -e "$cfg/dynamic-island/osd.antes" ] || kreadconfig6 --file plasmarc --group OSD --key Enabled > "$cfg/dynamic-island/osd.antes"
             kwriteconfig6 --notify --file plasmarc --group OSD --key Enabled false
             sh "$dir/src/plasmoide/contents/scripts/cargador.sh" poner || true
+            sh "$dir/src/plasmoide/contents/scripts/margen-escritorio.sh" poner || true
             # Better Blur DX ya no se usa: quien lo tenía pasa al desenfoque de KDE
             sh "$plasmoide/contents/scripts/ventanas.sh" poner || echo "@@AVISO No se pudo poner la animación de ventanas: sigue la de Plasma"
             bash "$dir/src/tema/betterblur.sh" apagar || true
@@ -203,6 +204,7 @@ desinstalar)
     fi
     sh "$dir/src/plasmoide/contents/scripts/cargador.sh" quitar || true
     sh "$dir/src/plasmoide/contents/scripts/ventanas.sh" quitar || true
+    sh "$dir/src/plasmoide/contents/scripts/margen-escritorio.sh" quitar || true
     sh "$dir/src/plasmoide/contents/scripts/spotlight-atajo.sh" quitar || true
     sh "$dir/src/plasmoide/contents/scripts/voz.sh" quitar || true
     python3 -B "$dir/src/plasmoide/contents/scripts/convertir.py" menu quitar || true
