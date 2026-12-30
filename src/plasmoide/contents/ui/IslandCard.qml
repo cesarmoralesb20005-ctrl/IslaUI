@@ -14,6 +14,11 @@ Window {
     property string kind: "timer"           // timer | send
     property bool open: false
     property var files: []
+    property string clipTextFile: ""
+    property string clipTempFile: ""
+    property string clipLabel: ""
+    property string clipPreview: ""
+    readonly property bool hasPayload: files.length > 0 || clipTextFile !== ""
     property var devices: []
     property string note: ""
     property string sentTo: ""              // muestra la palomita de enviado
@@ -31,23 +36,69 @@ Window {
     LayerShell.Window.layer: LayerShell.Window.LayerOverlay
     LayerShell.Window.anchors: LayerShell.Window.AnchorTop
     LayerShell.Window.exclusionZone: -1
-    LayerShell.Window.keyboardInteractivity: LayerShell.Window.KeyboardInteractivityNone
-    Component.onCompleted: if (host && host.pinScreen) host.pinScreen(win)
+    LayerShell.Window.keyboardInteractivity: (open && kind === "send" && !picking) ? LayerShell.Window.KeyboardInteractivityOnDemand : LayerShell.Window.KeyboardInteractivityNone
+    function repin() {
+        if (host && host.pinScreen) {
+            host.pinScreen(win)
+            host.pinScreen(outsideWin)
+        }
+    }
+    Component.onCompleted: repin()
+    Connections {
+        target: win.host
+        function onTargetScreenChanged() { win.repin() }
+    }
+    Connections {
+        target: Qt.application
+        function onScreensChanged() { Qt.callLater(win.repin) }
+    }
+    Shortcut {
+        sequence: StandardKey.Paste
+        enabled: win.open && win.kind === "send" && win.sentTo === "" && !win.picking
+        onActivated: win.pasteClipboard()
+    }
+    Shortcut {
+        sequence: "Escape"
+        enabled: win.open && !win.picking
+        onActivated: win.close()
+    }
 
     readonly property color ink: Kirigami.Theme.textColor
     function q(t) { return "'" + String(t).replace(/'/g, "'\\''") + "'" }
     function run(c) { exec.connectSource(c + " # " + Turno.s("islandcard:37")) }
     function toUrl(p) { return "file://" + p.split("/").map(encodeURIComponent).join("/") }
+    function deleteClipTemp() {
+        if (clipTempFile !== "") {
+            var f = clipTempFile
+            clipTempFile = ""
+            run("sh " + q(scriptDir + "/telefono.sh") + " limpiar " + q(f))
+        }
+    }
+    function clearClip() {
+        deleteClipTemp()
+        clipTextFile = ""
+        clipLabel = ""
+        clipPreview = ""
+    }
+    function pasteClipboard() {
+        idle.restart()
+        run("sh " + q(scriptDir + "/telefono.sh") + " pegar")
+    }
     function pick() {
         picking = true
         run("kdialog --title IslaDrop --multiple --separate-output --getopenfilename \"$HOME\" 2>/dev/null")
     }
     readonly property string state_: host ? host.dropState : ""
-    onState_Changed: if (sentTo !== "" && (state_ === "ok" || state_ === "fail")) sent.restart()
+    onState_Changed: if (sentTo !== "" && (state_ === "ok" || state_ === "fail")) { deleteClipTemp(); sent.restart() }
+    Component.onDestruction: deleteClipTemp()
     function sendTo(d) {
         if (host) host.dropStart()
         sentTo = d.name
-        win.run("sh " + win.q(win.scriptDir + "/telefono.sh") + " enviar " + win.q(d.id) + " " + win.q(d.name) + " " + win.files.map(win.q).join(" "))
+        if (win.clipTextFile !== "") {
+            win.run("sh " + win.q(win.scriptDir + "/telefono.sh") + " enviar-texto " + win.q(d.id) + " " + win.q(d.name) + " " + win.q(win.clipTextFile))
+        } else {
+            win.run("sh " + win.q(win.scriptDir + "/telefono.sh") + " enviar " + win.q(d.id) + " " + win.q(d.name) + " " + win.files.map(win.q).join(" "))
+        }
         handoff.restart()
     }
     // si KDE Connect ya muestra su progreso en la píldora, esta tarjeta le deja el sitio
@@ -62,16 +113,18 @@ Window {
         pill = Qt.rect(x - (Screen.width - width) / 2, y, w, h)
     }
     function show_(k) {
+        repin()
         if (k === "send" && !open && host) host.sound("abrir")
         if (!open) locate()
         kind = k
         open = true
+        if (k === "send") requestActivate()
         idle.restart()
     }
     function close() {
         if (!open) return
-        // cerrar con archivos sin enviar es cancelar el envío
-        if (kind === "send" && files.length && sentTo === "" && host) { host.sound("fallo"); files = [] }
+        // cerrar con archivos o portapapeles sin enviar es cancelar el envío
+        if (kind === "send" && hasPayload && sentTo === "") { if (host) host.sound("fallo"); files = []; clearClip() }
         closing.restart(); open = false
     }
     property double openedAt: 0
@@ -79,6 +132,7 @@ Window {
     Timer { id: appear; onTriggered: if (win.open && win.kind === "send" && win.sentTo === "" && win.host) win.host.sound("aparece") }
     function send(urls) {
         if (!open || kind !== "send") { devices = []; openedAt = Date.now() }
+        clearClip()
         files = urls; sentTo = ""; note = devices.length ? "" : "Buscando dispositivos…"
         show_("send")
         run("sh " + q(scriptDir + "/telefono.sh") + " lista")
@@ -123,10 +177,56 @@ Window {
             if (source.indexOf("kdialog ") === 0) {
                 win.picking = false
                 var sel = (data["stdout"] || "").trim()
-                if (sel !== "") { win.files = sel.split("\n").map(win.toUrl); win.open = true; idle.restart() }
+                if (sel !== "") { win.clearClip(); win.files = sel.split("\n").map(win.toUrl); win.open = true; win.requestActivate(); idle.restart() }
                 return
             }
-            if (source.indexOf(" enviar ") > 0) {
+            if (source.indexOf(" pegar ") > 0) {
+                var pout = (data["stdout"] || "").trim()
+                if (pout === "@sinclip|x11") { win.note = "Instala xclip (o xsel) para pegar con Ctrl+V."; return }
+                if (pout === "@sinclip|wayland" || pout === "@sinclip") { win.note = "Instala wl-clipboard para pegar con Ctrl+V."; return }
+                if (pout === "@secreto") { win.note = "Contenido protegido de gestor de contraseñas ignorado."; return }
+                if (pout === "" || pout === "@vacio") { win.note = "El portapapeles está vacío."; return }
+                var lines = pout.split("\n")
+                var pastedFiles = []
+                for (var i = 0; i < lines.length; i++) {
+                    var ln = lines[i]
+                    if (ln.indexOf("F|") === 0) pastedFiles.push(ln.slice(2))
+                    else if (ln.indexOf("I|") === 0) {
+                        var irest = ln.slice(2)
+                        var isep = irest.indexOf("|")
+                        var iurl = isep >= 0 ? irest.slice(0, isep) : irest
+                        var ipath = isep >= 0 ? irest.slice(isep + 1) : ""
+                        win.clearClip()
+                        win.clipTempFile = ipath
+                        win.files = [iurl]
+                        win.clipLabel = "Imagen del portapapeles lista"
+                        win.note = win.devices.length ? "" : win.note
+                        idle.restart()
+                        return
+                    } else if (ln.indexOf("T|") === 0) {
+                        var rest = ln.slice(2)
+                        var sep = rest.indexOf("|")
+                        var tpath = sep >= 0 ? rest.slice(0, sep) : rest
+                        win.clearClip()
+                        win.files = []
+                        win.clipTextFile = tpath
+                        win.clipTempFile = tpath
+                        win.clipLabel = "Texto del portapapeles listo"
+                        win.clipPreview = sep >= 0 ? rest.slice(sep + 1) : ""
+                        win.note = win.devices.length ? "" : win.note
+                        idle.restart()
+                        return
+                    }
+                }
+                if (pastedFiles.length > 0) {
+                    win.clearClip()
+                    win.files = pastedFiles
+                    win.note = win.devices.length ? "" : win.note
+                    idle.restart()
+                }
+                return
+            }
+            if (source.indexOf(" enviar ") > 0 || source.indexOf(" enviar-texto ") > 0) {
                 if (win.host) win.host.dropQueued((data["stdout"] || "").indexOf("@ok") >= 0)
                 return
             }
@@ -294,7 +394,7 @@ Window {
                                 Text { anchors.centerIn: parent; text: peer.modelData.name.charAt(0).toUpperCase(); color: "white"; font.pixelSize: 24; font.weight: Font.Bold }
                                 MouseArea {
                                     id: over; anchors.fill: parent; hoverEnabled: true
-                                    onClicked: if (win.files.length) win.sendTo(peer.modelData); else win.pick()
+                                    onClicked: if (win.hasPayload) win.sendTo(peer.modelData); else win.pick()
                                 }
                             }
                             Text { y: 68; width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: peer.modelData.name; textFormat: Text.PlainText; color: win.ink; font.pixelSize: 11 }
@@ -342,19 +442,24 @@ Window {
                     border.width: 1.5; border.color: zone.containsDrag ? "#64d2ff" : Qt.alpha(win.ink, 0.18)
                     Text {
                         anchors.centerIn: parent; anchors.verticalCenterOffset: -12
-                        text: win.files.length ? win.files.length + (win.files.length === 1 ? " archivo listo" : " archivos listos") : "Arrastra archivos aquí"
+                        width: parent.width - 28; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+                        text: win.clipLabel !== "" ? win.clipLabel
+                            : (win.files.length ? win.files.length + (win.files.length === 1 ? " archivo listo" : " archivos listos") : "Arrastra archivos aquí")
                         color: win.ink; font.pixelSize: 15; font.weight: Font.DemiBold
                     }
                     Text {
                         anchors.centerIn: parent; anchors.verticalCenterOffset: 14
-                        text: win.files.length ? "Toca un equipo para enviar" : "o haz clic para elegirlos"
+                        width: parent.width - 28; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+                        text: win.hasPayload
+                            ? (win.clipPreview !== "" ? "«" + win.clipPreview + "» · Toca un equipo" : "Toca un equipo para enviar")
+                            : "o haz clic para elegirlos · Ctrl+V para pegar"
                         color: Qt.alpha(win.ink, 0.6); font.pixelSize: 12
                     }
                     MouseArea { id: pickMa; anchors.fill: parent; hoverEnabled: true; onClicked: win.pick() }
                     DropArea {
                         id: zone; anchors.fill: parent
                         onEntered: (drag) => drag.accepted = drag.hasUrls
-                        onDropped: (drop) => { win.files = drop.urls.map(String); drop.accept(Qt.CopyAction); idle.restart() }
+                        onDropped: (drop) => { win.clearClip(); win.files = drop.urls.map(String); drop.accept(Qt.CopyAction); win.requestActivate(); idle.restart() }
                     }
                 }
             }

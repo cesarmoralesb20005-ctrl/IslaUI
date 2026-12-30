@@ -99,33 +99,69 @@ m = re.search(r"(\d+\.\d+(\.\d+)?)", run("plasmashell", "--version"))
 d["plasma"] = m.group(1) if m else ""
 d["kernel"] = os.uname().release.split("-")[0]
 
+def parse_edid(paths):
+    for p in paths:
+        try:
+            with open(p, "rb") as f:
+                e = f.read()
+            if len(e) < 128:
+                continue
+            oled = b"ATNA" in e
+            w = e[66] | ((e[68] & 0xf0) << 4)
+            h = e[67] | ((e[68] & 0x0f) << 8)
+            inches = "%.1f″" % (math.hypot(w, h) / 25.4) if (w and h) else ""
+            name = ""
+            for off in (54, 72, 90, 108):
+                blk = e[off:off + 18]
+                if blk[:4] == b"\x00\x00\x00\xfc":
+                    name = blk[5:18].decode("ascii", "ignore").strip()
+                    break
+            return name, inches, oled
+        except Exception:
+            pass
+    return "", "", False
+
+chassis = read("/sys/class/dmi/id/chassis_type")
+ctype = int(chassis) if chassis.isdigit() else -1
+has_batt = bool(glob.glob("/sys/class/power_supply/BAT*"))
+has_edp = bool(glob.glob("/sys/class/drm/*eDP*"))
+if ctype in (8, 9, 10, 11, 14, 30, 31, 32):
+    form = "laptop"
+elif ctype == 13:
+    form = "aio"
+elif ctype in (3, 4, 5, 6, 7, 15, 16, 17, 23, 24, 34, 35, 36):
+    form = "desktop"
+elif has_batt or has_edp:
+    form = "laptop"
+else:
+    form = "desktop"
+d["form"] = form
+d["laptop"] = form == "laptop"
+
 d["screen"] = d["panel"] = ""
+primary_out = ""
 try:
     outs = [o for o in json.loads(run("kscreen-doctor", "-j"))["outputs"] if o.get("enabled") and o.get("connected", True)]
-    outs.sort(key=lambda o: not str(o.get("name", "")).startswith("eDP"))     # primero la pantalla del portátil
+    if form == "laptop":
+        outs.sort(key=lambda o: (not str(o.get("name", "")).startswith("eDP"), o.get("priority", 99)))
+    else:
+        outs.sort(key=lambda o: o.get("priority", 99))
+    primary_out = outs[0].get("name", "")
     for md in outs[0]["modes"]:
         if str(md["id"]) == str(outs[0]["currentModeId"]):
             d["screen"] = "%d × %d a %d Hz" % (md["size"]["width"], md["size"]["height"], round(md["refreshRate"]))
 except Exception:
     pass
-inches = ""
-panel_oled = False
-for p in glob.glob("/sys/class/drm/*eDP*/edid"):
-    try:
-        with open(p, "rb") as f:
-            e = f.read()
-        panel_oled = panel_oled or b"ATNA" in e       # paneles OLED de Samsung
-        # tamaño físico en mm del primer modo detallado del EDID
-        w = e[66] | ((e[68] & 0xf0) << 4)
-        h = e[67] | ((e[68] & 0x0f) << 8)
-        if w and h:
-            inches = "%.1f″" % (math.hypot(w, h) / 25.4)
-            break
-    except Exception:
-        pass
-names = read("/sys/class/dmi/id/product_name") + read("/sys/class/dmi/id/product_family") + os.uname().nodename
-kind = "OLED" if panel_oled or "OLED" in names.upper() else ""
-d["panel"] = " ".join(x for x in (kind, inches) if x)
+
+if form == "laptop":
+    _, inches, panel_oled = parse_edid(sorted(glob.glob("/sys/class/drm/*eDP*/edid")))
+    names = read("/sys/class/dmi/id/product_name") + read("/sys/class/dmi/id/product_family") + os.uname().nodename
+    kind = "OLED" if panel_oled or "OLED" in names.upper() else ""
+    d["panel"] = " ".join(x for x in (kind, inches) if x)
+else:
+    edid_paths = glob.glob("/sys/class/drm/card*-" + primary_out + "/edid") if primary_out else []
+    mon_name, inches, _ = parse_edid(edid_paths or sorted(glob.glob("/sys/class/drm/card*-*/edid")))
+    d["panel"] = " · ".join(x for x in (mon_name, inches) if x) or "Monitor externo"
 
 d["battery"] = d["health"] = ""
 for b in sorted(glob.glob("/sys/class/power_supply/BAT*")):
