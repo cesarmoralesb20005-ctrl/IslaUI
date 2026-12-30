@@ -13,7 +13,6 @@ import QtQuick.Layouts
 import QtQuick.Effects
 
 import org.kde.plasma.components as PlasmaComponents3
-import org.kde.plasma.private.accessibility
 import org.kde.plasma.workspace.components as PW
 import org.kde.plasma.workspace.keyboardlayout as Keyboards
 import org.kde.plasma.private.keyboardindicator as KeyboardIndicator
@@ -111,8 +110,9 @@ Item {
         id: sessionManagement
     }
 
-    AccessibilityStatus {
-        id: accessibilityStatus
+    Loader {
+        id: accessibilityLoader
+        source: "AccessibilityProbe.qml"
     }
 
     KeyboardIndicator.KeyState {
@@ -194,14 +194,20 @@ Item {
                 fadeoutTimer.restart();
             }
         }
-        ScreenLocker.ActiveScreenMonitor {
-            id: activeScreenMonitor
-            lockscreenState: ScreenLocker.LockscreenState
-            window: lockScreenRoot.Window.window
-            onActiveChanged: {
-                if (!active) {
+        Loader {
+            id: activeScreenMonitorLoader
+            active: typeof ScreenLocker.ActiveScreenMonitor !== "undefined"
+            source: "ActiveScreenProbe.qml"
+            onLoaded: {
+                item.targetWindow = Qt.binding(() => lockScreenRoot.Window.window);
+                item.deactivated.connect(() => {
                     lockScreenRoot.uiVisible = false;
-                }
+                });
+            }
+        }
+        onExited: {
+            if (!activeScreenMonitorLoader.active) {
+                uiVisible = false;
             }
         }
         Keys.onEscapePressed: {
@@ -289,6 +295,7 @@ Item {
 
         Connections {
             target: authenticator
+            ignoreUnknownSignals: true
             function onPamTimeoutChanged(): void {
                 if (!authenticator.pamTimeout && lockScreenUi.pendingPassword.length > 0) {
                     authenticator.respond(lockScreenUi.pendingPassword);
@@ -336,7 +343,7 @@ Item {
                 if (capsLockState.locked) {
                     parts.push(i18ndc("plasma_shell_org.kde.plasma.desktop", "@info:status", "Caps Lock is on"));
                 }
-                if (accessibilityStatus.slowKeysEnabled) {
+                if (accessibilityLoader.item && accessibilityLoader.item.slowKeysEnabled) {
                     parts.push(i18ndc("plasma_shell_org.kde.plasma.desktop", "@info:status", "Slow Keys are enabled"));
                 }
                 if (root.notification) {
@@ -372,7 +379,11 @@ Item {
                         Keyboards.KWinVirtualKeyboard.active = false;
                     } else {
                         view.passwordField.forceActiveFocus();
-                        Keyboards.KWinVirtualKeyboard.forceActivate();
+                        if (typeof Keyboards.KWinVirtualKeyboard.forceActivate === "function") {
+                            Keyboards.KWinVirtualKeyboard.forceActivate();
+                        } else {
+                            Keyboards.KWinVirtualKeyboard.active = true;
+                        }
                     }
                 }
                 opacity: lockScreenRoot.uiVisible ? 1 : 0
