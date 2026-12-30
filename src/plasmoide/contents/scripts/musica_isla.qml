@@ -531,14 +531,16 @@ ApplicationWindow {
         border.width: win.maxed ? 0 : 1
         border.color: win.oscuro ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.65)
 
-        MouseArea {
-            anchors.fill: parent
-            DragHandler {
-                target: null
-                grabPermissions: PointerHandler.TakeOverForbidden
-                onActiveChanged: if (active) win.startSystemMove()
-            }
-            onDoubleClicked: win.maxed ? win.showNormal() : win.showMaximized()
+        TapHandler {
+            acceptedButtons: Qt.LeftButton
+            onDoubleTapped: win.maxed ? win.showNormal() : win.showMaximized()
+        }
+        DragHandler {
+            id: arrastreVentana
+            objectName: "arrastreVentana"
+            target: null
+            grabPermissions: PointerHandler.TakeOverForbidden
+            onActiveChanged: if (active) win.startSystemMove()
         }
         Semaforo { z: 30; x: win.derecha ? marco.width - width - 16 : 18; y: 17 }
 
@@ -571,6 +573,7 @@ ApplicationWindow {
                 ListView {
                     Layout.fillWidth: true; Layout.fillHeight: true
                     clip: true; spacing: 3
+                    interactive: contentHeight > height
                     model: Object.keys(win.listas)
                     boundsBehavior: Flickable.StopAtBounds
                     delegate: Entrada {
