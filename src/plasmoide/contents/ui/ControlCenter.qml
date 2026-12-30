@@ -23,7 +23,7 @@ Item {
     readonly property real gap: 10
     readonly property real cell: (baseW - 2 * pad - 3 * gap) / 4
     readonly property real headerH: 30
-    readonly property int gridRowsVisible: Screen.height >= 1000 ? 8 : (Screen.height >= 890 ? 7 : 6)     // la fila del teclado, si cabe en la pantalla
+    readonly property int gridRowsVisible: Screen.height >= 1000 ? 8 : (Screen.height >= 890 ? 7 : (Screen.height >= 820 ? 6 : 5))     // cabe a escala 1:1 también en 1366×768
     // si hay una fila de más, se muestra quitándole alto a las notificaciones (al editar se desplaza)
     // sin luz de teclado, la fila que quedaría vacía al final la aprovechan las notificaciones
     readonly property real extraH: editing ? 0 : gridRows > gridRowsVisible ? cell + gap
@@ -34,6 +34,7 @@ Item {
     readonly property real notifH: Math.max(44, notifFull - extraH)
     // Altura CONSTANTE: el diálogo nunca cambia de tamaño tras abrirse (Wi-Fi y Bluetooth son páginas dentro del mismo espacio)
     readonly property real fixedHeight: pad + headerH + gap + (gridRowsVisible * cell + (gridRowsVisible - 1) * gap) + gap + notifFull + pad
+    readonly property int txtRender: Screen.devicePixelRatio <= 1.05 ? Text.NativeRendering : Text.QtRendering
 
     // Estado del sistema
     property bool wifiOn: false
@@ -836,6 +837,7 @@ Item {
                 Layout.fillWidth: true
                 spacing: 0
                 Text {
+                    renderType: cc.txtRender
                     Layout.fillWidth: true
                     text: p.label
                     color: p.tinted ? "white" : Kirigami.Theme.textColor
@@ -846,6 +848,7 @@ Item {
                     elide: Text.ElideRight
                 }
                 Text {
+                    renderType: cc.txtRender
                     Layout.fillWidth: true
                     visible: text !== ""
                     text: p.sub
@@ -1009,6 +1012,7 @@ Item {
                 tint: sb.accent ? "white" : Kirigami.Theme.textColor
             }
             Text {
+                renderType: cc.txtRender
                 visible: sb.text !== ""
                 anchors.verticalCenter: parent.verticalCenter
                 text: sb.text
@@ -1045,6 +1049,7 @@ Item {
             MouseArea { id: phbm; anchors.fill: parent; anchors.margins: -4; onClicked: ph.back() }
         }
         Text {
+            renderType: cc.txtRender
             id: phTitle
             anchors.left: phBack.right
             anchors.leftMargin: 12
@@ -1096,6 +1101,7 @@ Item {
                 Layout.fillWidth: true
                 spacing: 0
                 Text {
+                    renderType: cc.txtRender
                     Layout.fillWidth: true
                     text: lr.title
                     color: Kirigami.Theme.textColor
@@ -1104,6 +1110,7 @@ Item {
                     elide: Text.ElideRight
                 }
                 Text {
+                    renderType: cc.txtRender
                     Layout.fillWidth: true
                     visible: text !== ""
                     text: lr.sub
@@ -1264,6 +1271,7 @@ Item {
                     Item { Layout.preferredHeight: 8 }
 
                     Text {
+                        renderType: cc.txtRender
                         Layout.fillWidth: true
                         text: cc.hasMedia && cc.host ? cc.host.mTitle : "Sin reproducción"
                         color: cc.fg
@@ -1272,6 +1280,7 @@ Item {
                         elide: Text.ElideRight
                     }
                     Text {
+                        renderType: cc.txtRender
                         Layout.fillWidth: true
                         text: cc.hasMedia && cc.host ? cc.host.mArtist : ""
                         color: cc.fg
@@ -1330,6 +1339,7 @@ Item {
                 anchors.bottomMargin: 8
                 spacing: 0
                 Text {
+                    renderType: cc.txtRender
                     text: "Pantalla"
                     color: cc.fg
                     font.pixelSize: 14
@@ -1377,6 +1387,7 @@ Item {
                 RowLayout {
                     Layout.fillWidth: true
                     Text {
+                        renderType: cc.txtRender
                         Layout.fillWidth: true
                         text: "Brillo del teclado"
                         color: cc.fg
@@ -1384,6 +1395,7 @@ Item {
                         font.weight: Font.Bold
                     }
                     Text {
+                        renderType: cc.txtRender
                         text: cc.kbdMax <= 0 ? "No disponible" : (cc.kbdLevel === 0 ? "Apagada" : "Nivel " + cc.kbdLevel + " de " + cc.kbdMax)
                         color: cc.fg
                         opacity: 0.65
@@ -1430,6 +1442,7 @@ Item {
                 anchors.bottomMargin: 8
                 spacing: 0
                 Text {
+                    renderType: cc.txtRender
                     text: "Sonido"
                     color: cc.fg
                     font.pixelSize: 14
@@ -1585,6 +1598,7 @@ Item {
                     border.color: Qt.alpha(Kirigami.Theme.textColor, 0.22)
                     LiquidRim { radius: 15 }
                     Text {
+                        renderType: cc.txtRender
                         id: editTxt
                         anchors.centerIn: parent
                         text: "Editar controles"
@@ -1613,6 +1627,7 @@ Item {
                         onTriggered: dateChip.now = new Date()
                     }
                     Text {
+                        renderType: cc.txtRender
                         id: dateTxt
                         anchors.centerIn: parent
                         text: {
@@ -1787,6 +1802,7 @@ Item {
                     width: parent.width - 28
                     spacing: 5
                     Text {
+                        renderType: cc.txtRender
                         text: cc.availIds.length > 0 ? "Añadir controles" : "Todos los controles están en uso"
                         color: "white"
                         opacity: 0.85
@@ -1839,6 +1855,7 @@ Item {
                         RowLayout {
                             Layout.fillWidth: true
                             Text {
+                                renderType: cc.txtRender
                                 Layout.fillWidth: true
                                 text: "Notificaciones"
                                 color: cc.fg
@@ -1846,6 +1863,7 @@ Item {
                                 font.weight: Font.Bold
                             }
                             Text {
+                                renderType: cc.txtRender
                                 visible: list.count > 0
                                 text: "Borrar"
                                 color: cc.fg
@@ -1912,6 +1930,7 @@ Item {
                                                 radius: 8
                                                 color: Kirigami.Theme.highlightColor
                                                 Text {
+                                                    renderType: cc.txtRender
                                                     anchors.centerIn: parent
                                                     text: (model.applicationName || "?").charAt(0).toUpperCase()
                                                     color: Kirigami.Theme.highlightedTextColor
@@ -1926,6 +1945,7 @@ Item {
                                             RowLayout {
                                                 Layout.fillWidth: true
                                                 Text {
+                                                    renderType: cc.txtRender
                                                     Layout.fillWidth: true
                                                     text: model.applicationName || ""
                                                     color: cc.fg
@@ -1934,6 +1954,7 @@ Item {
                                                     elide: Text.ElideRight
                                                 }
                                                 Text {
+                                                    renderType: cc.txtRender
                                                     text: cc.ago(model.created)
                                                     color: cc.fg
                                                     opacity: 0.6
@@ -1941,6 +1962,7 @@ Item {
                                                 }
                                             }
                                             Text {
+                                                renderType: cc.txtRender
                                                 Layout.fillWidth: true
                                                 text: model.summary || ""
                                                 color: cc.fg
@@ -1950,6 +1972,7 @@ Item {
                                                 textFormat: Text.PlainText
                                             }
                                             Text {
+                                                renderType: cc.txtRender
                                                 Layout.fillWidth: true
                                                 text: (model.body || "").replace(/<[^>]*>/g, "").replace(/\n/g, " ")
                                                 color: cc.fg
@@ -1977,6 +2000,7 @@ Item {
                             }
 
                             Text {
+                                renderType: cc.txtRender
                                 anchors.centerIn: parent
                                 visible: list.count === 0
                                 text: "Sin notificaciones"
@@ -2012,6 +2036,7 @@ Item {
             }
 
             Text {
+                renderType: cc.txtRender
                 visible: !cc.wifiOn
                 anchors.centerIn: parent
                 text: "Wi-Fi desactivado"
@@ -2046,6 +2071,7 @@ Item {
                         Layout.fillWidth: true
                         spacing: 0
                         Text {
+                            renderType: cc.txtRender
                             Layout.fillWidth: true
                             text: cc.activeNet ? cc.activeNet.ssid : ""
                             color: cc.fg
@@ -2053,7 +2079,7 @@ Item {
                             font.weight: Font.Bold
                             elide: Text.ElideRight
                         }
-                        Text { text: "Conectada"; color: Kirigami.Theme.highlightColor; font.pixelSize: 12 }
+                        Text { text: "Conectada"; color: Kirigami.Theme.highlightColor; font.pixelSize: 12; renderType: cc.txtRender }
                     }
                 }
                 Row {
@@ -2080,6 +2106,7 @@ Item {
                     x: -4; width: wSec.implicitWidth + 24; height: 30; radius: 15
                 }
                 Text {
+                    renderType: cc.txtRender
                     id: wSec
                     x: 8
                     anchors.verticalCenter: parent.verticalCenter
@@ -2164,6 +2191,7 @@ Item {
                                 Component.onCompleted: if (nrow.sel) forceActiveFocus()
                             }
                             Text {
+                                renderType: cc.txtRender
                                 anchors.fill: parent
                                 anchors.leftMargin: 16
                                 verticalAlignment: Text.AlignVCenter
@@ -2187,6 +2215,7 @@ Item {
             }
 
             Text {
+                renderType: cc.txtRender
                 id: wifiMsgText
                 readonly property real v: wifiC.reveal(300)
                 opacity: cc.fade(v)
@@ -2226,6 +2255,7 @@ Item {
             }
 
             Text {
+                renderType: cc.txtRender
                 visible: !cc.btOn
                 anchors.centerIn: parent
                 text: "Bluetooth desactivado"
@@ -2250,6 +2280,7 @@ Item {
                     x: -4; width: bSec.implicitWidth + 24; height: 30; radius: 15
                 }
                 Text {
+                    renderType: cc.txtRender
                     id: bSec
                     x: 8
                     anchors.verticalCenter: parent.verticalCenter
@@ -2296,6 +2327,7 @@ Item {
                     }
                 }
                 Text {
+                    renderType: cc.txtRender
                     anchors.centerIn: parent
                     visible: cc.btDevs.length === 0
                     text: "Sin dispositivos. Pulsa Buscar."
@@ -2307,6 +2339,7 @@ Item {
             }
 
             Text {
+                renderType: cc.txtRender
                 id: btMsgText
                 readonly property real v: btC.reveal(300)
                 opacity: cc.fade(v)
@@ -2344,6 +2377,7 @@ Item {
                 onBack: cc.page = "main"
             }
             Text {
+                renderType: cc.txtRender
                 visible: !cc.host || cc.host.trayItems.length === 0
                 anchors.centerIn: parent
                 text: "Ninguna aplicación en la bandeja"
@@ -2409,6 +2443,7 @@ Item {
                             }
                         }
                         Text {
+                            renderType: cc.txtRender
                             x: 56; width: parent.width - 56 - 40
                             anchors.verticalCenter: parent.verticalCenter
                             text: trd.modelData.title
@@ -2443,7 +2478,7 @@ Item {
                             visible: trd.open && cc.host && cc.host.trayLoaded && cc.host.trayRows.length === 0
                             width: parent.width; height: visible ? 34 : 0; radius: 10
                             color: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, oMa.containsMouse ? 0.16 : 0.06)
-                            Text { x: 14; anchors.verticalCenter: parent.verticalCenter; text: "Abrir"; color: cc.fg; font.pixelSize: 13; font.weight: Font.DemiBold }
+                            Text { x: 14; anchors.verticalCenter: parent.verticalCenter; text: "Abrir"; color: cc.fg; font.pixelSize: 13; font.weight: Font.DemiBold; renderType: cc.txtRender }
                             MouseArea { id: oMa; anchors.fill: parent; hoverEnabled: true
                                         onClicked: if (cc.host) cc.host.trayActivate(trd.modelData) }
                         }
@@ -2468,6 +2503,7 @@ Item {
                                     color: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b,
                                                    (mrMa.containsMouse && usable) ? 0.16 : 0.06)
                                     Text {
+                                        renderType: cc.txtRender
                                         x: 14 + mr.modelData.depth * 14
                                         width: parent.width - x - 36
                                         anchors.verticalCenter: parent.verticalCenter
@@ -2500,7 +2536,7 @@ Item {
                             visible: trd.open && cc.host && cc.host.trayLoaded && cc.host.trayRows.length === 0
                             width: parent.width; height: visible ? 34 : 0; radius: 10
                             color: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, cMa.containsMouse ? 0.16 : 0.06)
-                            Text { x: 14; anchors.verticalCenter: parent.verticalCenter; text: "Mostrar el menú de la aplicación"; color: cc.fg; font.pixelSize: 13 }
+                            Text { x: 14; anchors.verticalCenter: parent.verticalCenter; text: "Mostrar el menú de la aplicación"; color: cc.fg; font.pixelSize: 13; renderType: cc.txtRender }
                             MouseArea { id: cMa; anchors.fill: parent; hoverEnabled: true
                                         onClicked: { var g = trd.mapToGlobal(trd.width / 2, 40); cc.host.trayContext(trd.modelData, g.x, g.y) } }
                         }
@@ -2661,6 +2697,7 @@ Item {
                             }
                         }
                         Text {
+                            renderType: cc.txtRender
                             anchors.centerIn: parent
                             text: "Reproduciendo"
                             color: Qt.rgba(1, 1, 1, 0.75)
@@ -2753,6 +2790,7 @@ Item {
                         height: 62
                         opacity: cc.pst(0.2)
                         Text {
+                            renderType: cc.txtRender
                             id: bpTitle
                             width: parent.width - 40
                             text: cc.mTitle
@@ -2763,6 +2801,7 @@ Item {
                             textFormat: Text.PlainText
                         }
                         Text {
+                            renderType: cc.txtRender
                             y: bpTitle.height + 2
                             width: parent.width - 40
                             text: cc.mArtist
@@ -2816,8 +2855,9 @@ Item {
                                 Behavior on width { NumberAnimation { duration: cc.playing ? 1000 : 200; easing.type: Easing.Linear } }
                             }
                         }
-                        Text { y: 22; text: cc.host.fmtTime(cc.host.mPos); color: Qt.rgba(1, 1, 1, 0.66); font.pixelSize: 12 }
+                        Text { y: 22; text: cc.host.fmtTime(cc.host.mPos); color: Qt.rgba(1, 1, 1, 0.66); font.pixelSize: 12; renderType: cc.txtRender }
                         Text {
+                            renderType: cc.txtRender
                             y: 22; anchors.right: parent.right
                             text: cc.host.mLen > 0 ? cc.host.fmtTime(cc.host.mLen) : "--:--"
                             color: Qt.rgba(1, 1, 1, 0.66); font.pixelSize: 12
@@ -2938,6 +2978,6 @@ Item {
         opacity: cc.tipDe !== null && cc.tipDe.visible && !cc.editing ? 1 : 0
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: 140 } }
-        Text { id: tipLabel; anchors.centerIn: parent; text: cc.tipText; color: cc.fg; font.pixelSize: 12 }
+        Text { id: tipLabel; anchors.centerIn: parent; text: cc.tipText; color: cc.fg; font.pixelSize: 12; renderType: cc.txtRender }
     }
 }

@@ -15,6 +15,8 @@ int main(int argc, char *argv[])
     // Fondo con canal alfa para que KWin pueda desenfocar lo que hay detrás.
     QQuickWindow::setDefaultAlphaBuffer(true);
     QApplication app(argc, argv);
+    if (app.devicePixelRatio() <= 1.05)
+        QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
     app.setApplicationName(QStringLiteral("cristal-settings"));
     app.setApplicationDisplayName(QStringLiteral("Configuración de Isla"));
     app.setDesktopFileName(QStringLiteral("io.github.cristal.settings"));

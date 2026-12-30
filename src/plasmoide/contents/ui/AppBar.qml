@@ -1,5 +1,6 @@
 // Lado izquierdo de la barra, como en macOS: menú de KDE, nombre de la app abierta y sus menús.
 import QtQuick
+import QtQuick.Window
 import "turno.js" as Turno
 import QtQml.Models
 import org.kde.kirigami as Kirigami
@@ -302,7 +303,14 @@ Item {
             opacity: ma.containsMouse ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: 140 } }
         }
-        Text { id: label; anchors.centerIn: parent; color: ab.fg; font.pixelSize: 13; textFormat: Text.PlainText }
+        Text {
+            id: label
+            anchors.centerIn: parent
+            color: ab.fg
+            font.pixelSize: 13
+            textFormat: Text.PlainText
+            renderType: Screen.devicePixelRatio <= 1.05 ? Text.NativeRendering : Text.QtRendering
+        }
         MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; onPressed: ab.pressedDown(); onClicked: bt.tapped() }
     }
 

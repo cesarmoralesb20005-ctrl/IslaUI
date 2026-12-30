@@ -30,6 +30,7 @@ PlasmoidItem {
     property bool ccOpen: false
 
     readonly property string scriptDir: Qt.resolvedUrl("../scripts").toString().replace("file://", "")
+    readonly property int txtRender: Screen.devicePixelRatio <= 1.05 ? Text.NativeRendering : Text.QtRendering
     function isRealScreen(s) { return !!s && s.name !== "" && s.width >= 64 && s.height >= 64 }
     readonly property var targetScreen: {
         var screens = Qt.application.screens
@@ -1204,6 +1205,7 @@ PlasmoidItem {
 
         // Título, artista y ecualizador
         Text {
+            renderType: root.txtRender
             id: xTitle
             x: 92; y: 2
             width: mc.showClose ? 150 : 176
@@ -1217,6 +1219,7 @@ PlasmoidItem {
             textFormat: Text.PlainText
         }
         Text {
+            renderType: root.txtRender
             x: 92
             y: xTitle.y + xTitle.height + 2
             width: 176
@@ -1292,8 +1295,9 @@ PlasmoidItem {
                     Behavior on width { NumberAnimation { duration: mc.playing ? 1000 : 200; easing.type: Easing.Linear } }
                 }
             }
-            Text { y: 18; text: mc.host ? mc.host.fmtTime(mc.host.mPos) : ""; color: mc.inkSoft; font.pixelSize: 11 }
+            Text { y: 18; text: mc.host ? mc.host.fmtTime(mc.host.mPos) : ""; color: mc.inkSoft; font.pixelSize: 11; renderType: root.txtRender }
             Text {
+                renderType: root.txtRender
                 y: 18
                 anchors.right: parent.right
                 text: (mc.host && mc.host.mLen > 0) ? mc.host.fmtTime(mc.host.mLen) : "--:--"
@@ -1621,6 +1625,7 @@ PlasmoidItem {
 
         // ---- título y artista ----
         Text {
+            renderType: root.txtRender
             id: ititle
             x: 98; y: 24
             transform: Emerge { v: ip.rv(0.1); ox: ip.cx; px: ititle.x; py: ititle.y }
@@ -1634,6 +1639,7 @@ PlasmoidItem {
             opacity: ip.st(0.12)
         }
         Text {
+            renderType: root.txtRender
             id: iartist
             x: 98; y: 46
             transform: Emerge { v: ip.rv(0.14); ox: ip.cx; px: iartist.x; py: iartist.y }
@@ -1691,8 +1697,9 @@ PlasmoidItem {
             transform: Emerge { v: ip.rv(0.24); ox: ip.cx; px: iprog.x; py: iprog.y }
             width: ip.width; height: 22
             opacity: ip.st(0.25)
-            Text { x: 24; anchors.verticalCenter: parent.verticalCenter; text: ip.host ? ip.host.fmtTime(ip.host.mPos) : ""; color: Qt.rgba(1, 1, 1, 0.6); font.pixelSize: 11 }
+            Text { x: 24; anchors.verticalCenter: parent.verticalCenter; text: ip.host ? ip.host.fmtTime(ip.host.mPos) : ""; color: Qt.rgba(1, 1, 1, 0.6); font.pixelSize: 11; renderType: root.txtRender }
             Text {
+                renderType: root.txtRender
                 x: ip.width - 24 - width; anchors.verticalCenter: parent.verticalCenter
                 text: (ip.host && ip.host.mLen > 0) ? "-" + ip.host.fmtTime(Math.max(0, ip.host.mLen - ip.host.mPos)) : "--:--"
                 color: Qt.rgba(1, 1, 1, 0.6); font.pixelSize: 11
@@ -2271,6 +2278,7 @@ PlasmoidItem {
                 Item {
                 x: 10; y: 10; width: 320; height: 92
                 Text {
+                    renderType: root.txtRender
                     x: 6; y: 4
                     width: parent.width - 12
                     elide: Text.ElideRight
@@ -2422,6 +2430,7 @@ PlasmoidItem {
                 LiquidRim { radius: 26 }
 
                 Text {
+                    renderType: root.txtRender
                     id: bTitle
                     readonly property real v: batC.reveal(40)
                     transform: Emerge { v: bTitle.v; ox: waveBox.ox; px: bTitle.x; py: bTitle.y }
@@ -2441,6 +2450,7 @@ PlasmoidItem {
                     font.pixelSize: 58; font.weight: Font.Bold
                 }
                 Text {
+                    renderType: root.txtRender
                     id: bState
                     readonly property real v: batC.reveal(160)
                     transform: Emerge { v: bState.v; ox: waveBox.ox; px: bState.x; py: bState.y }
@@ -2472,6 +2482,7 @@ PlasmoidItem {
                             border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.25)
                             Behavior on color { ColorAnimation { duration: 150 } }
                             Text { anchors.centerIn: parent; text: modelData.t; font.pixelSize: 12; font.weight: Font.DemiBold
+                                   renderType: root.txtRender
                                    color: act ? "#10162e" : "white" }
                             MouseArea { id: pma; anchors.fill: parent; hoverEnabled: true
                                         onClicked: {
@@ -2560,6 +2571,7 @@ PlasmoidItem {
                 Binding { target: ccLoader.item; property: "frost"; value: ccFrost.ok; when: ccLoader.item !== null }
                 Binding { target: ccLoader.item; property: "originX"; value: (root.menuX - ccDialog.ccX) / ccDialog.ccS; when: ccLoader.item !== null && root.barMode && root.ccOpen }
                 Text {
+                    renderType: root.txtRender
                     anchors.centerIn: ccLoader
                     visible: ccLoader.status === Loader.Error
                     color: Kirigami.Theme.textColor
@@ -2625,6 +2637,7 @@ PlasmoidItem {
                         id: trayCol
                         width: parent.width
                         Text {
+                            renderType: root.txtRender
                             width: parent.width; height: 26; leftPadding: 10
                             visible: text !== ""
                             verticalAlignment: Text.AlignVCenter
@@ -2633,6 +2646,7 @@ PlasmoidItem {
                             color: Qt.alpha(Kirigami.Theme.textColor, 0.6); font.pixelSize: 12; font.weight: Font.DemiBold
                         }
                         Text {
+                            renderType: root.txtRender
                             visible: !root.trayLoaded
                             x: 10; height: 30; verticalAlignment: Text.AlignVCenter
                             text: "Cargando…"; font.pixelSize: 13
@@ -2644,6 +2658,7 @@ PlasmoidItem {
                             width: parent.width; height: 30; radius: 9
                             color: openMa.containsMouse ? Kirigami.Theme.highlightColor : "transparent"
                             Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: "Abrir"; font.pixelSize: 13
+                                   renderType: root.txtRender
                                    color: openMa.containsMouse ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor }
                             MouseArea { id: openMa; anchors.fill: parent; hoverEnabled: true; onClicked: root.trayActivate(root.trayMenuItem) }
                         }
@@ -2667,6 +2682,7 @@ PlasmoidItem {
                                     color: (trMa.containsMouse && tr.usable) ? Kirigami.Theme.highlightColor : "transparent"
                                 }
                                 Text {
+                                    renderType: root.txtRender
                                     visible: !tr.sep
                                     x: 10 + tr.modelData.depth * 14
                                     width: parent.width - x - 28
@@ -2678,6 +2694,7 @@ PlasmoidItem {
                                     color: (trMa.containsMouse && tr.usable) ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                                 }
                                 Text {
+                                    renderType: root.txtRender
                                     visible: tr.modelData.checked
                                     anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter
                                     text: "\u2713"; color: Kirigami.Theme.textColor
@@ -3370,6 +3387,7 @@ PlasmoidItem {
                                     radius: 13
                                     color: Kirigami.Theme.highlightColor
                                     Text {
+                                        renderType: root.txtRender
                                         anchors.centerIn: parent
                                         text: (model.app || "?").charAt(0).toUpperCase()
                                         color: Kirigami.Theme.highlightedTextColor
@@ -3407,6 +3425,7 @@ PlasmoidItem {
                                             radius: 5
                                             color: Kirigami.Theme.highlightColor
                                             Text {
+                                                renderType: root.txtRender
                                                 anchors.centerIn: parent
                                                 text: (model.app || "?").charAt(0).toUpperCase()
                                                 color: Kirigami.Theme.highlightedTextColor
@@ -3416,6 +3435,7 @@ PlasmoidItem {
                                         }
                                     }
                                     Text {
+                                        renderType: root.txtRender
                                         Layout.fillWidth: true
                                         text: model.app
                                         color: Kirigami.Theme.textColor
@@ -3425,6 +3445,7 @@ PlasmoidItem {
                                         textFormat: Text.PlainText
                                     }
                                     Text {
+                                        renderType: root.txtRender
                                         opacity: toastHover.hovered ? 0 : 0.6   // su sitio lo ocupa la X
                                         text: "ahora"
                                         color: Kirigami.Theme.textColor
@@ -3432,6 +3453,7 @@ PlasmoidItem {
                                     }
                                 }
                                 Text {
+                                    renderType: root.txtRender
                                     id: nSum
                                     readonly property real v: tc.reveal(390 + tItem.lag)
                                     opacity: tc.fade(v)
@@ -3445,6 +3467,7 @@ PlasmoidItem {
                                     textFormat: Text.PlainText
                                 }
                                 Text {
+                                    renderType: root.txtRender
                                     id: nBody
                                     readonly property real v: tc.reveal(440 + tItem.lag)
                                     opacity: 0.82 * tc.fade(v)
@@ -3477,6 +3500,7 @@ PlasmoidItem {
                                                                : Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, bma.containsMouse ? 0.24 : 0.14)
                                             Behavior on color { ColorAnimation { duration: 120 } }
                                             Text { id: lbl; anchors.centerIn: parent; text: modelData.label; color: Kirigami.Theme.textColor
+                                                   renderType: root.txtRender
                                                    font.pixelSize: 12; font.weight: Font.Medium; textFormat: Text.PlainText }
                                             MouseArea { id: bma; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                                         onClicked: root.toastAct(index, modelData.id) }
@@ -3488,6 +3512,7 @@ PlasmoidItem {
                                         color: Kirigami.Theme.highlightColor
                                         opacity: rma.pressed ? 0.75 : 1
                                         Text { id: rlbl; anchors.centerIn: parent; text: model.replyLabel; color: Kirigami.Theme.highlightedTextColor
+                                               renderType: root.txtRender
                                                font.pixelSize: 12; font.weight: Font.Medium; textFormat: Text.PlainText }
                                         MouseArea { id: rma; anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                                                     onClicked: { td.replying = true; toasts.setProperty(index, "keep", true) } }
@@ -3512,6 +3537,7 @@ PlasmoidItem {
                                         color: Kirigami.Theme.highlightColor
                                         opacity: replyField.text.trim() !== "" ? 1 : 0.4
                                         Text { anchors.centerIn: parent; text: "\u2191"; font.pixelSize: 15; font.weight: Font.Bold
+                                               renderType: root.txtRender
                                                color: Kirigami.Theme.highlightedTextColor }
                                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                                                     onClicked: if (replyField.text.trim() !== "") root.toastReply(index, replyField.text) }
@@ -3532,6 +3558,7 @@ PlasmoidItem {
                         visible: opacity > 0.01
                         Behavior on opacity { NumberAnimation { duration: 140 } }
                         Text {
+                            renderType: root.txtRender
                             anchors.centerIn: parent
                             text: "\u2715"
                             font.pixelSize: 10
@@ -3580,6 +3607,7 @@ PlasmoidItem {
 
         // ===== Hora e iconos del sistema: dentro de la píldora en reposo; separados cuando suena música =====
         Text {
+            renderType: root.txtRender
             id: clockItem
             z: 2
             width: compact.clockW
@@ -3609,6 +3637,7 @@ PlasmoidItem {
                 smooth: true
             }
             Text {
+                renderType: root.txtRender
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.wxTemp + "\u00b0"
                 color: compact.fg
@@ -3677,15 +3706,18 @@ PlasmoidItem {
                             width: cityTxt.width + 8 + penTxt.width
                             height: 24
                             Text { id: cityTxt; text: root.wxCity !== "" ? root.wxCity : "Clima"; color: "white"; font.pixelSize: 17; font.weight: Font.DemiBold
+                                   renderType: root.txtRender
                                    anchors.verticalCenter: parent.verticalCenter }
                             Text { id: penTxt; text: "\u270E"; color: "white"; opacity: 0.7; font.pixelSize: 13
+                                   renderType: root.txtRender
                                    anchors.left: cityTxt.right; anchors.leftMargin: 8; anchors.verticalCenter: parent.verticalCenter }
                             MouseArea { anchors.fill: parent; anchors.margins: -4; cursorShape: Qt.PointingHandCursor
                                         onClicked: { wxBox.searching = true; wxField.text = ""; root.wxResults = []; root.wxSearched = false; wxField.forceActiveFocus() } }
                         }
                         Text { text: root.wxTemp + "\u00b0"; color: "white"; font.pixelSize: 62; font.weight: Font.Light }
-                        Text { text: root.wxName(root.wxCode); color: "white"; opacity: 0.9; font.pixelSize: 15 }
+                        Text { text: root.wxName(root.wxCode); color: "white"; opacity: 0.9; font.pixelSize: 15; renderType: root.txtRender }
                         Text {
+                            renderType: root.txtRender
                             visible: root.wxDaily.length > 0
                             text: root.wxDaily.length > 0 ? "M\u00e1x " + root.wxDaily[0].max + "\u00b0   M\u00edn " + root.wxDaily[0].min + "\u00b0" : ""
                             color: "white"; opacity: 0.8; font.pixelSize: 13
@@ -3772,8 +3804,8 @@ PlasmoidItem {
                             Column {
                                 anchors.centerIn: parent
                                 spacing: 1
-                                Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.l; color: "white"; opacity: 0.75; font.pixelSize: 11 }
-                                Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.v; color: "white"; font.pixelSize: 15; font.weight: Font.DemiBold }
+                                Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.l; color: "white"; opacity: 0.75; font.pixelSize: 11; renderType: root.txtRender }
+                                Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.v; color: "white"; font.pixelSize: 15; font.weight: Font.DemiBold; renderType: root.txtRender }
                             }
                         }
                     }
@@ -3796,14 +3828,14 @@ PlasmoidItem {
                                 width: (parent.width) / Math.max(1, root.wxHourly.length)
                                 spacing: 4
                                 topPadding: 6
-                                Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.h + "h"; color: "white"; opacity: 0.8; font.pixelSize: 12 }
+                                Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.h + "h"; color: "white"; opacity: 0.8; font.pixelSize: 12; renderType: root.txtRender }
                                 Image {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     width: 26; height: 26
                                     sourceSize: Qt.size(52, 52)
                                     source: root.wxSvg(modelData.c, modelData.d !== 0)
                                 }
-                                Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.t + "\u00b0"; color: "white"; font.pixelSize: 14; font.weight: Font.DemiBold }
+                                Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.t + "\u00b0"; color: "white"; font.pixelSize: 14; font.weight: Font.DemiBold; renderType: root.txtRender }
                             }
                         }
                     }
@@ -3825,6 +3857,7 @@ PlasmoidItem {
                                 required property var modelData
                                 width: parent.width; height: 34
                                 Text {
+                                    renderType: root.txtRender
                                     x: 10; anchors.verticalCenter: parent.verticalCenter
                                     width: 90
                                     text: index === 0 ? "Ma\u00f1ana" : new Date(modelData.date + "T12:00:00").toLocaleDateString(Qt.locale(), "dddd")
@@ -3838,11 +3871,13 @@ PlasmoidItem {
                                     source: root.wxSvg(modelData.c, true)
                                 }
                                 Text {
+                                    renderType: root.txtRender
                                     visible: modelData.p >= 20
                                     x: 142; anchors.verticalCenter: parent.verticalCenter
                                     text: modelData.p + "%"; color: "#bfe0ff"; font.pixelSize: 12
                                 }
                                 Text {
+                                    renderType: root.txtRender
                                     anchors.right: parent.right; anchors.rightMargin: 10
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: modelData.min + "\u00b0   " + modelData.max + "\u00b0"
@@ -3862,7 +3897,7 @@ PlasmoidItem {
                     opacity: wxBox.searching ? 0 : wxBox.sec(0.05)
                     visible: opacity > 0.01
                     Behavior on color { ColorAnimation { duration: 120 } }
-                    Text { anchors.centerIn: parent; text: "\u2715"; color: "white"; font.pixelSize: 11 }
+                    Text { anchors.centerIn: parent; text: "\u2715"; color: "white"; font.pixelSize: 11; renderType: root.txtRender }
                     MouseArea { id: xcm; anchors.fill: parent; anchors.margins: -3; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                 onClicked: root.statusMenu = "" }
                 }
@@ -3880,8 +3915,9 @@ PlasmoidItem {
                         GradientStop { position: 1; color: wxBox.sky[1] }
                     }
                     MouseArea { anchors.fill: parent }
-                    Text { x: 20; y: 20; text: "Ubicaci\u00f3n"; color: "white"; font.pixelSize: 17; font.weight: Font.DemiBold }
+                    Text { x: 20; y: 20; text: "Ubicaci\u00f3n"; color: "white"; font.pixelSize: 17; font.weight: Font.DemiBold; renderType: root.txtRender }
                     Text {
+                        renderType: root.txtRender
                         anchors.right: parent.right; anchors.rightMargin: 20; y: 22
                         text: "Listo"; color: "white"; font.pixelSize: 14; font.weight: Font.DemiBold
                         MouseArea { anchors.fill: parent; anchors.margins: -6; cursorShape: Qt.PointingHandCursor; onClicked: wxBox.searching = false }
@@ -3897,6 +3933,7 @@ PlasmoidItem {
                         x: 20; y: 108; width: parent.width - 40
                         spacing: 6
                         Text {
+                            renderType: root.txtRender
                             visible: root.wxSearched && root.wxResults.length === 0
                             text: "Sin resultados"; color: "white"; opacity: 0.8; font.pixelSize: 13
                         }
@@ -3908,8 +3945,8 @@ PlasmoidItem {
                                 color: Qt.rgba(1, 1, 1, rm.containsMouse ? 0.30 : 0.18)
                                 Column {
                                     x: 14; anchors.verticalCenter: parent.verticalCenter
-                                    Text { text: modelData.name; color: "white"; font.pixelSize: 14; font.weight: Font.DemiBold }
-                                    Text { text: [modelData.region, modelData.country].filter(function (v) { return v !== "" }).join(", "); color: "white"; opacity: 0.75; font.pixelSize: 11 }
+                                    Text { text: modelData.name; color: "white"; font.pixelSize: 14; font.weight: Font.DemiBold; renderType: root.txtRender }
+                                    Text { text: [modelData.region, modelData.country].filter(function (v) { return v !== "" }).join(", "); color: "white"; opacity: 0.75; font.pixelSize: 11; renderType: root.txtRender }
                                 }
                                 MouseArea { id: rm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                             onClicked: { root.wxSetPlace(modelData); wxBox.searching = false } }
@@ -3921,7 +3958,7 @@ PlasmoidItem {
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: parent.width - 40; height: 42; radius: 21
                         color: Qt.rgba(1, 1, 1, am.containsMouse ? 0.30 : 0.18)
-                        Text { anchors.centerIn: parent; text: "Usar ubicaci\u00f3n autom\u00e1tica"; color: "white"; font.pixelSize: 14; font.weight: Font.DemiBold }
+                        Text { anchors.centerIn: parent; text: "Usar ubicaci\u00f3n autom\u00e1tica"; color: "white"; font.pixelSize: 14; font.weight: Font.DemiBold; renderType: root.txtRender }
                         MouseArea { id: am; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                     onClicked: { root.wxAuto(); wxBox.searching = false } }
                     }
@@ -4058,7 +4095,7 @@ PlasmoidItem {
                 anchors.left: parent.right; anchors.leftMargin: 6; anchors.verticalCenter: parent.verticalCenter
                 width: 24; height: 24; radius: 12; color: Qt.alpha(compact.fg, 0.14)
                 visible: root.dnd && compact.mode === "idle"
-                Text { anchors.centerIn: parent; text: "\u263E"; color: compact.fg; font.pixelSize: 15 }
+                Text { anchors.centerIn: parent; text: "\u263E"; color: compact.fg; font.pixelSize: 15; renderType: root.txtRender }
             }
 
             // Vidrio líquido: casi transparente, con un filo de luz
@@ -4087,8 +4124,8 @@ PlasmoidItem {
                     color: Qt.alpha("#ff9f0a", 0.28)
                     Kirigami.Icon { anchors.centerIn: parent; width: parent.width * 0.66; height: width; source: "chronometer-symbolic"; isMask: true; color: "#ff9f0a" }
                 }
-                Text { anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter; text: root.timerText; color: "#ff9f0a"; font.pixelSize: 16; font.weight: Font.DemiBold }
-                Text { anchors.centerIn: parent; text: "Temporizador"; color: compact.fg; font.pixelSize: 13 }
+                Text { anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter; text: root.timerText; color: "#ff9f0a"; font.pixelSize: 16; font.weight: Font.DemiBold; renderType: root.txtRender }
+                Text { anchors.centerIn: parent; text: "Temporizador"; color: compact.fg; font.pixelSize: 13; renderType: root.txtRender }
             }
 
             // ===== Música =====
@@ -4161,6 +4198,7 @@ PlasmoidItem {
                 }
 
                 Text {
+                    renderType: root.txtRender
                     id: titleText
                     Layout.fillWidth: true
                     text: root.mArtist !== "" ? root.mTitle + " — " + root.mArtist : root.mTitle
@@ -4190,6 +4228,7 @@ PlasmoidItem {
                 visible: mediaLayer.visible
 
                 Text {
+                    renderType: root.txtRender
                     anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                     visible: !root.barMode && root.timerText !== "" && !compact.pillHovered
                     text: root.timerText; color: "#ff9f0a"; font.pixelSize: 13; font.weight: Font.DemiBold
@@ -4290,6 +4329,7 @@ PlasmoidItem {
                         Layout.fillWidth: true
                         spacing: 2
                         Text {
+                            renderType: root.txtRender
                             Layout.fillWidth: true
                             text: !jobLayer.job ? "" : jobLayer.job.title + (jobLayer.job.what ? " · " + jobLayer.job.what : "")
                             color: compact.fg
@@ -4309,6 +4349,7 @@ PlasmoidItem {
                         }
                     }
                     Text {
+                        renderType: root.txtRender
                         text: jobLayer.job ? Math.round(jobLayer.job.frac * 100) + " %" : ""
                         color: compact.fg; opacity: 0.75
                         font.pixelSize: 11
@@ -4363,6 +4404,7 @@ PlasmoidItem {
                     Layout.alignment: Qt.AlignVCenter
                 }
                 Text {
+                    renderType: root.txtRender
                     text: root.nSummary
                     color: compact.fg
                     font.pixelSize: 13
@@ -4373,6 +4415,7 @@ PlasmoidItem {
                     verticalAlignment: Text.AlignVCenter
                 }
                 Text {
+                    renderType: root.txtRender
                     Layout.fillWidth: true
                     text: root.nBody
                     color: Qt.rgba(compact.fg.r, compact.fg.g, compact.fg.b, 0.75)
@@ -4701,6 +4744,7 @@ PlasmoidItem {
                     }
                 }
                 Text {
+                    renderType: root.txtRender
                     anchors.verticalCenter: parent.verticalCenter
                     text: tb.pct
                     color: "white"
