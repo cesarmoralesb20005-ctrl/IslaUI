@@ -1,9 +1,37 @@
 #!/bin/sh
 # respuestas en inglés (con nmcli en español llegaba "sí" / "conectado" y no se reconocía)
 export LC_ALL=C.UTF-8 LANGUAGE=C
-# Estado ligero para los iconos de la píldora (wifi, bluetooth, volumen, batería)
+# Estado ligero para los iconos de la píldora (wifi, ethernet, bluetooth, volumen, batería)
+devs=$(timeout 2 nmcli -t -f DEVICE,TYPE,STATE,CONNECTION dev 2>/dev/null)
+whw=$(printf '%s\n' "$devs" | awk -F: '$2=="wifi"{print 1; exit}')
+ehw=$(printf '%s\n' "$devs" | awk -F: '$2=="ethernet" && $3!="unmanaged"{print 1; exit}')
+econn=$(printf '%s\n' "$devs" | awk -F: '$2=="ethernet" && $3=="connected"{print $1; exit}')
+ename=$(printf '%s\n' "$devs" | awk -F: '$2=="ethernet" && $3=="connected"{print $4; exit}' | sed 's/\\:/:/g')
+edev=${econn:-$(printf '%s\n' "$devs" | awk -F: '$2=="ethernet" && $3!="unmanaged"{print $1; exit}')}
+wst=$(printf '%s\n' "$devs" | awk -F: '$2=="wifi"{print $3; exit}')
+defdev=$(ip -4 route show default 2>/dev/null | awk 'NR==1{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
+deftype=$(printf '%s\n' "$devs" | awk -F: -v d="$defdev" '$1==d{print $2; exit}')
+if [ "$deftype" = "ethernet" ] || [ "$deftype" = "wifi" ]; then
+    netprimary=$deftype
+elif [ -n "$econn" ] && [ "$wst" != "connected" ]; then
+    netprimary=ethernet
+elif [ "$wst" = "connected" ]; then
+    netprimary=wifi
+elif [ "${whw:-0}" = "1" ]; then
+    netprimary=wifi
+elif [ "${ehw:-0}" = "1" ]; then
+    netprimary=ethernet
+else
+    netprimary=wifi
+fi
+echo "whw=${whw:-0}"
 echo "wifi=$(timeout 2 nmcli -t radio wifi 2>/dev/null)"
-echo "wst=$(timeout 2 nmcli -t -f TYPE,STATE dev 2>/dev/null | grep '^wifi:' | head -n1 | cut -d: -f2)"
+echo "wst=$wst"
+echo "ehw=${ehw:-0}"
+echo "est=$([ -n "$econn" ] && echo connected || echo disconnected)"
+echo "eth=$edev"
+echo "ename=$ename"
+echo "netprimary=$netprimary"
 dbm=$(awk 'NR>2{gsub(/\./,"",$4);print $4;exit}' /proc/net/wireless 2>/dev/null)
 echo "wdbm=$dbm"
 if [ -z "$dbm" ]; then

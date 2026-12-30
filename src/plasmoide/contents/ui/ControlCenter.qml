@@ -37,8 +37,18 @@ Item {
     readonly property int txtRender: Screen.devicePixelRatio <= 1.05 ? Text.NativeRendering : Text.QtRendering
 
     // Estado del sistema
+    property bool wifiHw: host ? host.stWifiHw === true : false
     property bool wifiOn: false
     property string ssid: ""
+    property bool ethHw: host ? host.stEthHw === true : false
+    property bool ethConn: host ? host.stEthConn === true : false
+    property string ethDev: host ? (host.stEthDev || "") : ""
+    property string ethName: host ? (host.stEthName || "") : ""
+    property string netPrimary: host ? (host.stNetPrimary || "wifi") : "wifi"
+    property var ethDevs: []
+    property string ethBusyDev: ""
+    property bool ethBusyTarget: false
+    ListModel { id: ethModel }
     property bool btOn: false
     property int btCount: 0
     property string btNames: ""
@@ -89,7 +99,17 @@ Item {
         target: cc.host
         function onCcOpenChanged() {
             if (cc.host && !cc.host.ccOpen) resetT.restart()
-            else resetT.stop()
+            else {
+                resetT.stop()
+                if (cc.host) {
+                    cc.wifiHw = cc.host.stWifiHw === true
+                    cc.ethHw = cc.host.stEthHw === true
+                    cc.ethConn = cc.host.stEthConn === true
+                    if (cc.host.stEthDev) cc.ethDev = cc.host.stEthDev
+                    cc.ethName = cc.host.stEthName || ""
+                    if (cc.host.stNetPrimary) cc.netPrimary = cc.host.stNetPrimary
+                }
+            }
         }
     }
     // se vuelve a la página principal cuando termina la animación de salida
@@ -145,8 +165,14 @@ Item {
             var i = l.indexOf("=")
             if (i > 0) m[l.substring(0, i)] = l.substring(i + 1).trim()
         })
-        wifiOn = m.wifi === "enabled"
+        wifiHw = m.whw === "1"
+        wifiOn = wifiHw && m.wifi === "enabled"
         ssid = m.ssid || ""
+        ethHw = m.ehw === "1"
+        ethConn = m.est === "connected"
+        ethDev = m.eth || ""
+        ethName = m.ename || ""
+        if (m.netprimary) netPrimary = m.netprimary
         btOn = parseInt(m.bt) > 0
         btCount = parseInt(m.btn) || 0
         btNames = m.btnames || ""
@@ -400,7 +426,7 @@ Item {
         return catalog[t] ? catalog[t].g : "sliders"
     }
     function circleActive(t) {
-        if (t === "airplane") return !wifiOn && !btOn
+        if (t === "airplane") return (!wifiHw || !wifiOn) && !btOn && (!ethHw || !ethConn)
         if (t === "caffeine") return caff
         if (t === "theme") return darkTheme
         if (t === "stage") return !!(host && host.prefs && host.prefs.stage === true)
@@ -420,7 +446,13 @@ Item {
         case "terminal":   run("konsole"); closeCC(); break
         case "calculator": run("kcalc"); closeCC(); break
         case "airplane":
-            if (!wifiOn && !btOn) { setWifi(true); setBt(true) } else { setWifi(false); setBt(false) }
+            if ((!wifiHw || !wifiOn) && !btOn) {
+                if (wifiHw) setWifi(true)
+                setBt(true)
+            } else {
+                if (wifiHw) setWifi(false)
+                setBt(false)
+            }
             break
         case "caffeine":
             if (caff) run("pkill -f 'who=DynamicIsland'")
@@ -458,7 +490,53 @@ Item {
     property string wifiPw: ""
 
     function wifiScript(args) { return "bash " + shq(scriptDir + "/wifi.sh") + " " + args }
+    function parseEthLines(out) {
+        var eths = []
+        out.split("\n").forEach(function (l) {
+            if (l.indexOf("E|") === 0) {
+                var e = l.substring(2).split("|")
+                if (e.length >= 7) {
+                    eths.push({
+                        dev: e[0],
+                        active: e[1] === "1",
+                        carrier: e[2] === "1",
+                        speed: e[3] || "",
+                        ip4: e[4] || "",
+                        mac: e[5] || "",
+                        conn: e.slice(6).join("|")
+                    })
+                }
+            }
+        })
+        ethDevs = eths
+        if (eths.length > 0) {
+            ethHw = true
+            var actEth = eths.find(function (x) { return x.active }) || eths[0]
+            ethConn = actEth.active
+            ethDev = actEth.dev
+            ethName = actEth.conn || ""
+        } else {
+            ethHw = false
+            ethConn = false
+        }
+        var shown = wifiHw ? eths.filter(function (x) { return x.active || x.carrier || x.dev === ethBusyDev }) : eths
+        for (var i = ethModel.count - 1; i >= 0; i--) {
+            var cur = ethModel.get(i).dev
+            if (!shown.some(function (x) { return x.dev === cur })) ethModel.remove(i)
+        }
+        for (var k = 0; k < shown.length; k++) {
+            var d = shown[k]
+            var idx = -1
+            for (var j = 0; j < ethModel.count; j++) if (ethModel.get(j).dev === d.dev) { idx = j; break }
+            if (idx < 0) ethModel.insert(Math.min(k, ethModel.count), d)
+            else {
+                if (idx !== k) ethModel.move(idx, k, 1)
+                ethModel.set(k, d)
+            }
+        }
+    }
     function parseWifi(out) {
+        parseEthLines(out)
         var known = {}, nets = []
         out.split("\n").forEach(function (l) {
             if (l.indexOf("K|") === 0) known[l.substring(2)] = true
@@ -475,8 +553,25 @@ Item {
         activeNet = act
         otherNets = others
     }
+    function setEth(dev, on) {
+        if (!dev || ethBusyDev !== "") return
+        ethBusyDev = dev
+        ethBusyTarget = on
+        ethConn = on
+        wifiMsg = ""
+        sh(wifiScript((on ? "eth-up " : "eth-down ") + shq(dev)), function (out, err, code) {
+            sh(wifiScript("eth-list"), function (eout) {
+                parseEthLines(eout)
+                ethBusyDev = ""
+                if (code !== 0) wifiMsg = "No se pudo " + (on ? "conectar " : "desconectar ") + dev + "."
+            })
+            sh("sh \"" + cc.scriptPath + "\"", function (sout) { cc.parse(sout) })
+        })
+    }
     function refreshWifi() { sh(wifiScript("list"), function (out) { parseWifi(out) }) }
     function rescanWifi() {
+        refreshWifi()
+        if (!wifiHw || !wifiOn) return
         wifiMsg = "Buscando redes…"
         sh(wifiScript("rescan"), function () { wifiMsg = ""; refreshWifi() })
     }
@@ -515,7 +610,7 @@ Item {
     P5Support.DataSource {
         engine: "executable"
         interval: 6000
-        connectedSources: (cc.host && cc.host.ccOpen && cc.page === "wifi" && cc.wifiOn) ? [cc.wifiScript("list")] : []
+        connectedSources: (cc.host && cc.host.ccOpen && cc.page === "wifi" && (cc.wifiOn || cc.ethHw)) ? [cc.wifiScript("list")] : []
         onNewData: (source, data) => cc.parseWifi(data["stdout"] || "")
     }
 
@@ -563,7 +658,7 @@ Item {
     }
 
     onPageChanged: {
-        if (page === "wifi") { wifiMsg = ""; wifiSel = ""; if (wifiOn) rescanWifi() }
+        if (page === "wifi") { wifiMsg = ""; wifiSel = ""; rescanWifi() }
         if (page === "bt") { btMsg = ""; refreshBt() }
         if (host) host.bigPlayer = (page === "player")
     }
@@ -612,6 +707,15 @@ Item {
             case "wifi":
                 // lvl: -1 apagado, 0 sin conexión, 1/3 · 2/3 · 1 según la señal
                 b = barWifi(c, lvl >= 0.67 ? 3 : (lvl >= 0.34 ? 2 : (lvl > 0 ? 1 : 0)), lvl >= 0)
+                break
+            case "ethernet":
+                var eo = lvl >= 0 ? 1 : 0.38
+                b = "<g fill='none' stroke='" + c + "' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round' stroke-opacity='" + eo + "'>"
+                  + "<rect x='9.5' y='3.2' width='5' height='4.6' rx='1.1'/>"
+                  + "<rect x='3' y='16.2' width='5' height='4.6' rx='1.1'/>"
+                  + "<rect x='16' y='16.2' width='5' height='4.6' rx='1.1'/>"
+                  + "<path d='M12 7.8v4.2M5.5 16.2v-4.2h13v4.2'/></g>"
+                if (lvl < 0) b += "<path " + S + " d='M4 4l16 16'/>"
                 break
             case "bluetooth":
                 b = "<g transform='translate(6,0) scale(1.3333)'><path fill='none' stroke='" + c + "' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' d='M1.2 5.6L7.8 12.4L4.5 15.6L4.5 2.4L7.8 5.6L1.2 12.4'/></g>"
@@ -990,15 +1094,20 @@ Item {
         property string text: ""
         property string glyph: ""
         property bool accent: false
+        property bool busy: false
         signal clicked()
         implicitHeight: 30
-        implicitWidth: sbRow.implicitWidth + 22
+        implicitWidth: Math.max(30, sbRow.implicitWidth + 22)
+        Behavior on implicitWidth { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
         radius: height / 2
         property bool isGlass: true
-        color: accent ? Kirigami.Theme.highlightColor : cc.glass(0.82, sbm.pressed ? 0.30 : 0.14)
+        color: accent ? Kirigami.Theme.highlightColor : cc.glass(0.82, sbm.pressed ? 0.30 : (sbm.containsMouse ? 0.22 : 0.14))
+        Behavior on color { ColorAnimation { duration: 200; easing.type: Easing.OutCubic } }
         border.width: accent ? 0 : 1
         border.color: Qt.alpha(Kirigami.Theme.textColor, 0.22)
-        scale: sbm.pressed ? 0.95 : 1
+        opacity: busy ? 0.72 : 1.0
+        Behavior on opacity { NumberAnimation { duration: 180 } }
+        scale: sbm.pressed && !busy ? 0.95 : 1
         Behavior on scale { NumberAnimation { duration: 120 } }
         Row {
             id: sbRow
@@ -1021,7 +1130,13 @@ Item {
                 color: sb.accent ? "white" : Kirigami.Theme.textColor
             }
         }
-        MouseArea { id: sbm; anchors.fill: parent; onClicked: sb.clicked() }
+        MouseArea {
+            id: sbm
+            anchors.fill: parent
+            hoverEnabled: true
+            enabled: !sb.busy
+            onClicked: sb.clicked()
+        }
     }
 
     // Cabecera de las páginas de detalle
@@ -1137,14 +1252,18 @@ Item {
     Component {
         id: cWifi
         Pill {
+            id: wPill
+            readonly property bool ethPrimary: cc.netPrimary === "ethernet"
             anchors.fill: parent
             split: true
-            glyph: "wifi"
-            level: !cc.wifiOn ? -1 : (cc.host && cc.host.wifiLevel !== undefined ? cc.host.wifiLevel / 3 : 1)
-            label: "Wi-Fi"
-            sub: cc.wifiOn ? (cc.ssid !== "" ? cc.ssid : "Activado") : "Desactivado"
-            active: cc.wifiOn
-            onToggled: cc.setWifi(!cc.wifiOn)
+            glyph: ethPrimary ? "ethernet" : "wifi"
+            level: ethPrimary ? (cc.ethConn ? 1 : -1)
+                              : (!cc.wifiOn ? -1 : (cc.host && cc.host.wifiLevel !== undefined ? cc.host.wifiLevel / 3 : 1))
+            label: ethPrimary ? "Ethernet" : "Wi-Fi"
+            sub: ethPrimary ? (cc.ethConn ? (cc.ethName !== "" ? cc.ethName : "Conectado") : "Desconectado")
+                            : (cc.wifiOn ? (cc.ssid !== "" ? cc.ssid + (cc.ethConn ? " · Ethernet" : "") : "Activado") : "Desactivado")
+            active: ethPrimary ? cc.ethConn : cc.wifiOn
+            onToggled: if (ethPrimary) cc.setEth(cc.ethDev, !cc.ethConn); else cc.setWifi(!cc.wifiOn)
             onOpened: cc.page = "wifi"
         }
     }
@@ -2014,7 +2133,7 @@ Item {
 
         }
 
-        // ================= PÁGINA DE WI-FI =================
+        // ================= PÁGINA DE RED (WI-FI Y ETHERNET) =================
         Item {
             id: wifiPage
             width: parent.width
@@ -2029,16 +2148,191 @@ Item {
                 transform: Emerge { v: wHead.v; px: wHead.x; py: wHead.y }
                 x: cc.pad; y: cc.pad
                 width: cc.baseW - 2 * cc.pad
-                title: "Wi-Fi"
-                on: cc.wifiOn
+                title: !cc.wifiHw && cc.ethHw ? "Ethernet" : (cc.wifiHw && cc.ethHw ? "Wi-Fi y red" : "Wi-Fi")
+                showToggle: cc.wifiHw || cc.ethDev !== ""
+                on: cc.wifiHw ? cc.wifiOn : cc.ethConn
                 onBack: cc.page = "main"
-                onToggled: cc.setWifi(!cc.wifiOn)
+                onToggled: {
+                    if (cc.wifiHw) cc.setWifi(!cc.wifiOn)
+                    else if (cc.ethDev !== "") cc.setEth(cc.ethDev, !cc.ethConn)
+                }
+            }
+
+            // Interfaces Ethernet detectadas
+            Column {
+                id: ethCol
+                visible: ethModel.count > 0
+                x: cc.pad
+                y: wHead.y + wHead.height + 14
+                width: cc.baseW - 2 * cc.pad
+                spacing: 8
+                Repeater {
+                    model: ethModel
+                    delegate: Glass {
+                        id: ecard
+                        required property string dev
+                        required property bool active
+                        required property bool carrier
+                        required property string speed
+                        required property string ip4
+                        required property string mac
+                        required property string conn
+                        required property int index
+                        readonly property bool isBusy: cc.ethBusyDev === ecard.dev
+                        readonly property bool effectiveActive: isBusy ? cc.ethBusyTarget : ecard.active
+                        readonly property real v: wifiC.reveal(40 + index * 35)
+                        opacity: cc.fade(v)
+                        transform: Emerge { v: ecard.v; px: ethCol.x; py: ethCol.y + ecard.y }
+                        width: ethCol.width
+                        height: 86
+                        radius: 24
+                        RowLayout {
+                            x: 14; y: 10; width: parent.width - 28; height: 36
+                            spacing: 10
+                            Rectangle {
+                                id: eIconBg
+                                Layout.preferredWidth: 36; Layout.preferredHeight: 36
+                                radius: 18
+                                color: ecard.effectiveActive ? Kirigami.Theme.highlightColor
+                                                             : Qt.rgba(cc.fg.r, cc.fg.g, cc.fg.b, 0.16)
+                                Behavior on color { ColorAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                                SequentialAnimation on opacity {
+                                    running: ecard.isBusy
+                                    loops: Animation.Infinite
+                                    NumberAnimation { to: 0.45; duration: 420; easing.type: Easing.InOutSine }
+                                    NumberAnimation { to: 1.0; duration: 420; easing.type: Easing.InOutSine }
+                                }
+                                onVisibleChanged: if (!ecard.isBusy) opacity = 1.0
+                                Connections {
+                                    target: ecard
+                                    function onIsBusyChanged() { if (!ecard.isBusy) eIconBg.opacity = 1.0 }
+                                }
+                                Glyph {
+                                    anchors.centerIn: parent; width: 20; height: 20
+                                    name: "ethernet"; level: ecard.effectiveActive ? 1 : -1
+                                    tint: ecard.effectiveActive ? "white" : cc.fg
+                                }
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 0
+                                Text {
+                                    renderType: cc.txtRender
+                                    Layout.fillWidth: true
+                                    text: ecard.conn !== "" ? ecard.conn : ("Ethernet (" + ecard.dev + ")")
+                                    color: cc.fg
+                                    font.pixelSize: 15
+                                    font.weight: Font.Bold
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    renderType: cc.txtRender
+                                    Layout.fillWidth: true
+                                    text: ecard.isBusy
+                                        ? (cc.ethBusyTarget ? "Conectando..." : "Desconectando...")
+                                        : (ecard.active
+                                            ? ("Conectada" + (ecard.speed && ecard.speed !== "unknown" ? " · " + ecard.speed : ""))
+                                            : (ecard.carrier ? "Desconectada · Cable conectado" : "Cable desconectado"))
+                                    color: ecard.effectiveActive ? Kirigami.Theme.highlightColor : cc.fg
+                                    Behavior on color { ColorAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                                    opacity: ecard.effectiveActive ? 1 : 0.65
+                                    Behavior on opacity { NumberAnimation { duration: 200 } }
+                                    font.pixelSize: 12
+                                    elide: Text.ElideRight
+                                }
+                            }
+                        }
+                        RowLayout {
+                            x: 14; y: 50; width: parent.width - 28
+                            spacing: 8
+                            SmallBtn {
+                                busy: ecard.isBusy
+                                glyph: ecard.isBusy ? "ethernet" : (ecard.active ? "close" : "ethernet")
+                                text: ecard.isBusy
+                                    ? (cc.ethBusyTarget ? "Conectando..." : "Desconectando...")
+                                    : (ecard.active ? "Desconectar" : "Conectar")
+                                accent: !ecard.effectiveActive && ecard.carrier
+                                onClicked: cc.setEth(ecard.dev, !ecard.active)
+                            }
+                            Text {
+                                renderType: cc.txtRender
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignRight
+                                text: ecard.dev + (ecard.ip4 !== "" ? " · " + ecard.ip4 : "")
+                                color: cc.fg
+                                opacity: 0.6
+                                font.pixelSize: 11
+                                elide: Text.ElideLeft
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Tarjeta de detalles de red cuando el equipo no tiene Wi-Fi
+            Glass {
+                id: ethInfoCard
+                readonly property var primaryEth: cc.ethDevs.length > 0 ? cc.ethDevs[0] : null
+                readonly property real v: wifiC.reveal(100)
+                opacity: cc.fade(v)
+                transform: Emerge { v: ethInfoCard.v; px: ethInfoCard.x; py: ethInfoCard.y }
+                visible: !cc.wifiHw && primaryEth !== null
+                x: cc.pad
+                y: ethCol.y + ethCol.height + 12
+                width: cc.baseW - 2 * cc.pad
+                height: ethInfoCol.implicitHeight + 28
+                radius: 24
+                ColumnLayout {
+                    id: ethInfoCol
+                    x: 14; y: 14
+                    width: parent.width - 28
+                    spacing: 8
+                    Text {
+                        renderType: cc.txtRender
+                        text: "Detalles de la conexión"
+                        color: cc.fg
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text { renderType: cc.txtRender; text: "Interfaz"; color: cc.fg; opacity: 0.65; font.pixelSize: 12 }
+                        Item { Layout.fillWidth: true }
+                        Text { renderType: cc.txtRender; text: ethInfoCard.primaryEth ? ethInfoCard.primaryEth.dev : ""; color: cc.fg; font.pixelSize: 12; font.weight: Font.DemiBold }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: !!(ethInfoCard.primaryEth && ethInfoCard.primaryEth.ip4)
+                        Text { renderType: cc.txtRender; text: "Dirección IPv4"; color: cc.fg; opacity: 0.65; font.pixelSize: 12 }
+                        Item { Layout.fillWidth: true }
+                        Text { renderType: cc.txtRender; text: ethInfoCard.primaryEth ? ethInfoCard.primaryEth.ip4 : ""; color: cc.fg; font.pixelSize: 12; font.weight: Font.DemiBold }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: !!(ethInfoCard.primaryEth && ethInfoCard.primaryEth.mac)
+                        Text { renderType: cc.txtRender; text: "Dirección MAC"; color: cc.fg; opacity: 0.65; font.pixelSize: 12 }
+                        Item { Layout.fillWidth: true }
+                        Text { renderType: cc.txtRender; text: ethInfoCard.primaryEth ? ethInfoCard.primaryEth.mac : ""; color: cc.fg; font.pixelSize: 12 }
+                    }
+                    Row {
+                        topPadding: 4
+                        SmallBtn {
+                            glyph: "sliders"
+                            text: "Ajustes de red"
+                            onClicked: {
+                                cc.closeCC()
+                                cc.run("if [ -x \"$HOME/.local/bin/cristal-settings\" ]; then \"$HOME/.local/bin/cristal-settings\" wifi; else systemsettings kcm_networkmanagement; fi")
+                            }
+                        }
+                    }
+                }
             }
 
             Text {
                 renderType: cc.txtRender
-                visible: !cc.wifiOn
-                anchors.centerIn: parent
+                visible: cc.wifiHw && !cc.wifiOn
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: ethCol.visible ? (ethCol.y + ethCol.height + 54) : (parent.height / 2 - height / 2)
                 text: "Wi-Fi desactivado"
                 color: cc.fg
                 opacity: cc.fade(wifiC.reveal(80))
@@ -2046,15 +2340,15 @@ Item {
                 font.pixelSize: 14
             }
 
-            // Red actual
+            // Red Wi-Fi actual
             Glass {
                 id: curCard
                 readonly property real v: wifiC.reveal(60)
                 opacity: cc.fade(v)
                 transform: Emerge { v: curCard.v; px: curCard.x; py: curCard.y }
-                visible: cc.wifiOn && cc.activeNet !== null
+                visible: cc.wifiHw && cc.wifiOn && cc.activeNet !== null
                 x: cc.pad
-                y: wHead.y + wHead.height + 14
+                y: ethCol.visible ? (ethCol.y + ethCol.height + 10) : (wHead.y + wHead.height + 14)
                 width: cc.baseW - 2 * cc.pad
                 height: 84
                 radius: 24
@@ -2096,9 +2390,9 @@ Item {
                 readonly property real v: wifiC.reveal(110)
                 opacity: cc.fade(v)
                 transform: Emerge { v: listHead.v; px: listHead.x; py: listHead.y }
-                visible: cc.wifiOn
+                visible: cc.wifiHw && cc.wifiOn
                 x: cc.pad + 4
-                y: (curCard.visible ? curCard.y + curCard.height : wHead.y + wHead.height) + 14
+                y: (curCard.visible ? curCard.y + curCard.height : (ethCol.visible ? ethCol.y + ethCol.height : wHead.y + wHead.height)) + 14
                 width: cc.baseW - 2 * cc.pad - 8
                 height: 30
                 Glass {
@@ -2126,11 +2420,11 @@ Item {
 
             ListView {
                 id: wifiList
-                visible: cc.wifiOn
+                visible: cc.wifiHw && cc.wifiOn
                 x: cc.pad
                 y: listHead.y + listHead.height + 6
                 width: cc.baseW - 2 * cc.pad
-                height: wifiMsgText.y - y - 6
+                height: Math.max(0, wifiMsgText.y - y - 6)
                 clip: true
                 spacing: 0
                 model: cc.otherNets

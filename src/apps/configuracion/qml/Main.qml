@@ -36,7 +36,9 @@ Window {
         Theme.page = id
         Theme.pageStart = Date.now()
         var it = Pages.titleOf(id)
-        page.setSource("GenericPage.qml", { pageId: id, spec: Pages.pages[id], title: it[1], icon: it[2] })
+        var title = (id === "wifi" && Theme.ethOnly) ? "Ethernet y red" : it[1]
+        var icon = (id === "wifi" && Theme.ethOnly) ? "c-ethernet" : it[2]
+        page.setSource("GenericPage.qml", { pageId: id, spec: Pages.pages[id], title: title, icon: icon })
         scroller.contentY = 0
     }
 
@@ -51,6 +53,9 @@ Window {
     onVisibleChanged: if (visible) blurTimer.restart()
 
     Component.onCompleted: {
+        var devTypes = Backend.run("nmcli", ["-t", "-f", "TYPE", "device"]).split("\n").map(t => t.trim())
+        Theme.hasWifi = devTypes.indexOf("wifi") >= 0
+        Theme.hasEthernet = devTypes.indexOf("ethernet") >= 0
         Theme.glass = Backend.readConfig("cristalsettingsrc", ["General"], "glass", 62) / 100
         Theme.derecha = Backend.run("cat", [Backend.homePath() + "/.config/islaui/botones"]).indexOf("derecha") === 0
         go(typeof startPage === "string" ? startPage : "temas")

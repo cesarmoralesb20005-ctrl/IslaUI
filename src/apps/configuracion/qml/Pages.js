@@ -36,7 +36,7 @@ var pages = {
     islaupdate: { groups: [{ x: "IslaUpdate" }] },
     islaui: { desc: "Apariencia, dock, escritorio, Fotos, concentración e IslaStage de tu escritorio IslaUI.", groups: [{ x: "IslaPage" }] },
 
-    wifi: { desc: "Redes inalámbricas, conexiones por cable y VPN con NetworkManager.", groups: [
+    wifi: { desc: "Conexiones Ethernet por cable, redes inalámbricas y VPN con NetworkManager.", groups: [
         { x: "WifiList" },
         { h: "Más opciones", rows: [ln("Conexiones, VPN y punto de acceso", "kcm_networkmanagement")] }] },
 

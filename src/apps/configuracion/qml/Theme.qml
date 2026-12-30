@@ -10,6 +10,9 @@ QtObject {
     property bool derecha: false   // semáforo a la derecha
     property double pageStart: 0   // cuándo se abrió la página (las tarjetas solo entran entonces)
     property string page: ""   // página actual (para el icono de las ventanas de módulos)
+    property bool hasWifi: true
+    property bool hasEthernet: false
+    readonly property bool ethOnly: hasEthernet && !hasWifi
 
     readonly property bool dark: pal.window.hslLightness < 0.5
     readonly property color text: pal.windowText

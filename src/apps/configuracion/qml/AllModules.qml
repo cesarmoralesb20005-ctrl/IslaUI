@@ -38,7 +38,7 @@ Column {
     })
     // Categoría raíz de Plasma -> icono propio de la app
     readonly property var catIcon: ({
-        "network": "c-wifi", "connectedDevices": "c-bluetooth", "appearance": "c-temas", "colors-themes": "c-temas",
+        "network": Theme.ethOnly ? "c-ethernet" : "c-wifi", "connectedDevices": "c-bluetooth", "appearance": "c-temas", "colors-themes": "c-temas",
         "workspace": "c-comportamiento", "applications": "c-predeterminadas", "windowmanagement": "c-ventanas",
         "inputdevices": "c-entrada", "display": "c-pantalla", "audio": "c-sonido", "multimedia": "c-sonido",
         "powermanagement": "c-energia", "security-privacy": "c-bloqueo", "regionalsettings": "c-busqueda",

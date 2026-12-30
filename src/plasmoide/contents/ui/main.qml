@@ -696,10 +696,18 @@ PlasmoidItem {
     }
 
     // ---------------- Estado del sistema para los iconos de la píldora ----------------
+    property bool stWifiHw: false
     property bool stWifiOn: true
     property bool stWifiConn: false
     property real stWifiDbm: -999
     property real stWifiPct: -1
+    property bool stEthHw: false
+    property bool stEthConn: false
+    property string stEthDev: ""
+    property string stEthName: ""
+    property string stNetPrimary: "wifi"
+    readonly property bool showEthIcon: stNetPrimary === "ethernet"
+    readonly property bool showWifiIcon: !showEthIcon && (stWifiHw || !stEthHw)
     property string stBatState: ""
     property string stTt: ""
     property string stProf: ""
@@ -755,10 +763,16 @@ PlasmoidItem {
             ;(data["stdout"] || "").split("\n").forEach(function (l) {
                 var i = l.indexOf("="); if (i > 0) m[l.substring(0, i)] = l.substring(i + 1).trim()
             })
+            root.stWifiHw = m.whw === "1"
             root.stWifiOn = (m.wifi || "enabled") === "enabled"
             root.stWifiConn = (m.wst || "") === "connected"
             var dd = parseFloat(m.wdbm); root.stWifiDbm = isNaN(dd) ? -999 : dd
             var wp = parseFloat(m.wpct); root.stWifiPct = isNaN(wp) ? -1 : wp
+            root.stEthHw = m.ehw === "1"
+            root.stEthConn = (m.est || "") === "connected"
+            root.stEthDev = m.eth || ""
+            root.stEthName = m.ename || ""
+            root.stNetPrimary = m.netprimary || ((root.stEthConn && !root.stWifiConn) || (!root.stWifiHw && root.stEthHw) ? "ethernet" : "wifi")
             root.stBatState = m.bats || ""
             root.stTt = m.tt || ""
             if (Date.now() > root.profHoldUntil && (m.prof || "") !== "") root.stProf = m.prof
@@ -4052,8 +4066,10 @@ PlasmoidItem {
                   onPressedDown: compact.snap(); onClicked: compact.toggleMenu("bt", icBt) }
             TVol { id: icVol; active: root.statusMenu === "vol"; level: root.iconVol; muted: root.iconMuted; tint: compact.fg
                    onPressedDown: compact.snap(); onClicked: compact.toggleMenu("vol", icVol) }
-            TWifi { id: icWifi; active: !!(root.ccOpen && ccLoader.item && ccLoader.item.page === "wifi"); on: root.stWifiOn; level: root.wifiLevel; tint: compact.fg
+            TWifi { id: icWifi; active: !!(root.ccOpen && ccLoader.item && ccLoader.item.page === "wifi"); visible: root.showWifiIcon; on: root.stWifiOn; level: root.wifiLevel; tint: compact.fg
                     onPressedDown: compact.snap(); onClicked: compact.toggleMenu("wifi", icWifi) }
+            TEthernet { id: icEth; active: !!(root.ccOpen && ccLoader.item && ccLoader.item.page === "wifi"); visible: root.showEthIcon; on: root.stEthConn; tint: compact.fg
+                        onPressedDown: compact.snap(); onClicked: compact.toggleMenu("wifi", icEth) }
             TBattery { id: icBat; active: root.statusMenu === "bat"; visible: root.stBat >= 0; pct: root.stBat; charging: root.stCharging; tint: compact.fg
                        onPressedDown: compact.snap(); onClicked: compact.toggleMenu("bat", icBat) }
             TCc { id: icCc; active: !!(root.ccOpen && ccLoader.item && ccLoader.item.page === "main"); tint: compact.fg
@@ -4556,6 +4572,34 @@ PlasmoidItem {
         Rectangle { anchors.fill: parent; anchors.margins: -4; radius: 8; color: Qt.alpha(tw.tint, 0.2); visible: tw.active; z: -1 }
         MouseArea { id: twMa; anchors.fill: parent; anchors.margins: -5; hoverEnabled: true
                     onPressed: tw.pressedDown(); onClicked: tw.clicked() }
+    }
+    // Ethernet: topología cableada (nodo superior + bus + dos nodos inferiores)
+    component TEthernet: Item {
+        id: te
+        property bool on: true
+        property color tint: "white"
+        property bool active: false
+        signal clicked()
+        signal pressedDown()
+        width: 20; height: 18
+        opacity: teMa.containsMouse ? 0.7 : 1
+        anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+        Shape {
+            anchors.fill: parent
+            preferredRendererType: Shape.CurveRenderer
+            layer.enabled: true
+            layer.smooth: true
+            layer.mipmap: true
+            layer.samples: 4
+            layer.textureSize: Qt.size(width * 4, height * 4)
+            ShapePath { strokeColor: Qt.alpha(te.tint, te.on ? 1 : 0.38); strokeWidth: 1.7; fillColor: "transparent"; capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
+                PathSvg { path: "M7.8 2.2 H12.2 A0.9 0.9 0 0 1 13.1 3.1 V5.5 A0.9 0.9 0 0 1 12.2 6.4 H7.8 A0.9 0.9 0 0 1 6.9 5.5 V3.1 A0.9 0.9 0 0 1 7.8 2.2 Z M2.4 12.1 H6.8 A0.9 0.9 0 0 1 7.7 13 V15.4 A0.9 0.9 0 0 1 6.8 16.3 H2.4 A0.9 0.9 0 0 1 1.5 15.4 V13 A0.9 0.9 0 0 1 2.4 12.1 Z M13.2 12.1 H17.6 A0.9 0.9 0 0 1 18.5 13 V15.4 A0.9 0.9 0 0 1 17.6 16.3 H13.2 A0.9 0.9 0 0 1 12.3 15.4 V13 A0.9 0.9 0 0 1 13.2 12.1 Z M10 6.4 V9.4 M4.6 12.1 V9.4 H15.4 V12.1" } }
+            ShapePath { strokeColor: te.on ? "transparent" : te.tint; strokeWidth: 1.8; fillColor: "transparent"; capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
+                PathSvg { path: "M3 2 L17 16" } }
+        }
+        Rectangle { anchors.fill: parent; anchors.margins: -4; radius: 8; color: Qt.alpha(te.tint, 0.2); visible: te.active; z: -1 }
+        MouseArea { id: teMa; anchors.fill: parent; anchors.margins: -5; hoverEnabled: true
+                    onPressed: te.pressedDown(); onClicked: te.clicked() }
     }
     // Centro de control: dos interruptores del mismo alto que la batería
     component TCc: Item {

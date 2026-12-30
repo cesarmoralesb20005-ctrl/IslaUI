@@ -184,7 +184,7 @@ Rectangle {
                                 contentItem: RowLayout {
                                     spacing: 10
                                     Image {
-                                        source: "image://icon/" + modelData[2]
+                                        source: "image://icon/" + (modelData[0] === "wifi" && Theme.ethOnly ? "c-ethernet" : modelData[2])
                                         sourceSize: Qt.size(22, 22)
                                         Layout.preferredWidth: 22; Layout.preferredHeight: 22
                                         mipmap: true
@@ -192,7 +192,7 @@ Rectangle {
                                         Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.04, 0, 0.08, 0.222, 0.12, 0.422, 0.173, 0.688, 0.227, 0.909, 0.28, 1.006, 0.347, 1.128, 0.413, 1.1, 0.48, 1.07, 0.56, 1.034, 0.64, 1, 0.72, 0.993, 0.813, 0.986, 0.907, 1, 1, 1] } }
                                     }
                                     Label {
-                                        text: modelData[1]
+                                        text: modelData[0] === "wifi" && Theme.ethOnly ? "Ethernet y red" : modelData[1]
                                         color: item.on ? Theme.onAccent : Theme.text
                                         Layout.fillWidth: true
                                         elide: Text.ElideRight
