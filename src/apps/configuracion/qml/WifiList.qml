@@ -9,6 +9,7 @@ Column {
     id: w
     spacing: 14
     property bool hasWifi: Theme.hasWifi
+    property bool radioOn: false
     property bool on: false
     property bool probed: false
     property var eths: []
@@ -124,7 +125,8 @@ Column {
                     })
                     w.hasWifi = wifiFound
                     Theme.hasWifi = wifiFound
-                    if (!wifiFound) { w.on = false; w.nets = [] }
+                    if (w.wifiToggleId === -1) w.on = wifiFound && w.radioOn
+                    if (!wifiFound) w.nets = []
 
                     w.ethGen += 1
                     w.ethShowJobs = ({})
@@ -175,13 +177,14 @@ Column {
                 w.maybeFinishBatch()
             } else if (id === w.radioId) {
                 w.radioId = -1
+                if (code === 0) w.radioOn = (out.trim() === "enabled")
                 if (w.wifiToggleId === -1)
-                    w.on = w.hasWifi && code === 0 && out.trim() === "enabled"
+                    w.on = w.hasWifi && w.radioOn
                 w.maybeStartWifiScan()
                 w.maybeFinishBatch()
             } else if (id === w.scanId) {
                 w.scanId = -1
-                if (code === 0) {
+                if (code === 0 && w.hasWifi && w.on) {
                     var seen = {}, list = []
                     out.split("\n").forEach(function (l) {
                         var p = w.splitT(l)
