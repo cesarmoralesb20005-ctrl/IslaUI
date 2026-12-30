@@ -45,12 +45,13 @@ ApplicationWindow {
     property var listas: ({})
     property var carpetas: []
     property bool leyendo: true
-    property string vista: "canciones"      // canciones | albumes | artistas | favoritos | lista | album | artista | carpetas
+    property string vista: "canciones"      // canciones | albumes | artistas | favoritos | lista | album | artista | carpetas | ecualizador
     property string detalle: ""             // álbum, artista o lista que se está viendo
     property string busca: ""
     property var pendientes: []             // archivos abiertos antes de terminar de leer
     property string ultima: ""
     property bool restaurado: false
+    property var eqDatos: ({})
 
     function claveAlbum(c) { return c.al + "\u001f" + c.aa }
     function agrupar(clave, datos) {
@@ -77,14 +78,14 @@ ApplicationWindow {
     function refrescar() {
         fichas = vista === "albumes" ? albumes.filter(g => !busca || (g.nombre + " " + g.sub).toLowerCase().indexOf(busca.toLowerCase()) >= 0)
                : vista === "artistas" ? artistas.filter(g => !busca || g.nombre.toLowerCase().indexOf(busca.toLowerCase()) >= 0) : []
-        visibles = esRejilla || vista === "carpetas" ? [] : cancionesDe(vista, detalle)
+        visibles = esRejilla || vista === "carpetas" || vista === "ecualizador" ? [] : cancionesDe(vista, detalle)
         entra.restart()
     }
     onBuscaChanged: refrescar()
     function ir(v, d) { detalle = d || ""; vista = v; if (campoBusca.text) campoBusca.text = ""; else refrescar() }
 
     readonly property string encabezado: vista === "canciones" ? "Canciones" : vista === "albumes" ? "Álbumes" : vista === "artistas" ? "Artistas"
-        : vista === "favoritos" ? "Favoritos" : vista === "carpetas" ? "Carpetas" : vista === "album" ? detalle.split("\u001f")[0] : detalle
+        : vista === "favoritos" ? "Favoritos" : vista === "carpetas" ? "Carpetas" : vista === "ecualizador" ? "Ecualizador" : vista === "album" ? detalle.split("\u001f")[0] : detalle
 
     function guardarYa() { Puente.guardar(JSON.stringify({ favoritos: Object.keys(favs), listas: listas, volumen: volumen,
                                         aleatorio: aleatorio, repetir: repetir, ultima: actual ? actual.p : ultima, vista_grande: vistaGrande })) }
@@ -118,32 +119,41 @@ ApplicationWindow {
     property real volumen: 0.8
     property int serie: 0
     property int fallos: 0
-    readonly property bool sonando: medio.playbackState === MediaPlayer.PlayingState
-    readonly property real duracion: medio.duration > 0 ? medio.duration : actual ? actual.d : 0
+    readonly property bool usaGst: Puente.motorGst
+    property string gstEstado: "Stopped"
+    property real gstPos: 0
+    property real gstDur: 0
+    readonly property bool sonando: usaGst ? gstEstado === "Playing" : medio.playbackState === MediaPlayer.PlayingState
+    readonly property real duracion: usaGst ? (gstDur > 0 ? gstDur : (actual ? actual.d : 0)) : (medio.duration > 0 ? medio.duration : actual ? actual.d : 0)
+    readonly property real posActual: usaGst ? gstPos : medio.position
 
     MediaPlayer {
         id: medio
         objectName: "medio"
         audioOutput: AudioOutput { volume: win.volumen }
-        onPlaybackStateChanged: win.publicar()
+        onPlaybackStateChanged: if (!win.usaGst) win.publicar()
         onPositionChanged: {
+            if (win.usaGst) return
             Puente.avanzar(medio.position)
             if (Math.abs(medio.position - win.avance) >= 500) win.avance = medio.position
         }
         onMediaStatusChanged: {
+            if (win.usaGst) return
             if (mediaStatus === MediaPlayer.EndOfMedia) win.siguiente(true)
             else if (mediaStatus === MediaPlayer.LoadedMedia || mediaStatus === MediaPlayer.BufferedMedia) win.fallos = 0
         }
         onErrorOccurred: {
+            if (win.usaGst) return
             win.avisar("No se pudo reproducir " + (win.actual ? win.actual.t : "el archivo"))
             if (++win.fallos < Math.min(5, win.cola.length)) Qt.callLater(win.siguiente, false)
         }
     }
     function publicar() {
-        Puente.publicar(JSON.stringify({ estado: medio.playbackState === MediaPlayer.PlayingState ? "Playing" : medio.playbackState === MediaPlayer.PausedState ? "Paused" : "Stopped",
+        var est = win.sonando ? "Playing" : (usaGst ? win.gstEstado : (medio.playbackState === MediaPlayer.PausedState ? "Paused" : "Stopped"))
+        Puente.publicar(JSON.stringify({ estado: est,
             cancion: actual ? Object.assign({}, actual, { d: Math.round(duracion) }) : null, n: serie, volumen: volumen, aleatorio: aleatorio, repetir: repetir }))
     }
-    onVolumenChanged: { publicar(); guardado.restart() }
+    onVolumenChanged: { if (usaGst) Puente.fijarVolumenAudio(win.volumen); publicar(); guardado.restart() }
     onRepetirChanged: { publicar(); guardado.restart() }
     onDuracionChanged: publicar()
 
@@ -155,8 +165,14 @@ ApplicationWindow {
     function poner(i, tocar) {
         if (i < 0 || i >= cola.length) return
         pos = i; actual = cola[i]; serie++
-        medio.stop(); medio.source = actual.u
-        if (tocar !== false) medio.play()
+        if (usaGst) {
+            gstPos = 0; gstDur = 0; avance = 0
+            Puente.fijarVolumenAudio(win.volumen)
+            Puente.reproducirUri(actual.u, tocar !== false)
+        } else {
+            medio.stop(); medio.source = actual.u
+            if (tocar !== false) medio.play()
+        }
         publicar(); guardado.restart()
     }
     function tocarLista(l, i, mezclada) {
@@ -176,20 +192,39 @@ ApplicationWindow {
     }
     function siguiente(solo) {
         if (!cola.length) return
-        if (solo && repetir === 2) { medio.stop(); medio.play(); return }
+        if (solo && repetir === 2) {
+            if (usaGst) Puente.reproducirUri(actual.u, true)
+            else { medio.stop(); medio.play() }
+            return
+        }
         if (pos + 1 < cola.length) poner(pos + 1, true)
         else if (repetir === 1 || !solo) poner(0, repetir === 1)
         else poner(0, false)
     }
     function anterior() {
         if (!cola.length) return
-        if (medio.position > 3000 || (pos === 0 && repetir !== 1)) mover(0)
+        if (posActual > 3000 || (pos === 0 && repetir !== 1)) mover(0)
         else poner(pos > 0 ? pos - 1 : cola.length - 1, true)
     }
-    function mover(ms) { avance = Math.max(0, Math.min(duracion, ms)); medio.position = avance; Puente.salto(medio.position) }
+    function mover(ms) {
+        avance = Math.max(0, Math.min(duracion, ms))
+        if (usaGst) {
+            gstPos = avance
+            Puente.buscarAudio(avance)
+        } else {
+            medio.position = avance
+        }
+        Puente.salto(avance)
+    }
     function alternar() {
         if (!actual) { tocarLista(visibles.length ? visibles : canciones, aleatorio ? -1 : 0); return }
-        sonando ? medio.pause() : medio.play()
+        if (usaGst) {
+            if (sonando) Puente.pausarAudio()
+            else if (gstEstado === "Paused") Puente.reanudarAudio()
+            else Puente.reproducirUri(actual.u, true)
+        } else {
+            sonando ? medio.pause() : medio.play()
+        }
     }
     function aContinuacion(c) {
         if (!actual) { tocarLista([c], 0); return }
@@ -223,11 +258,11 @@ ApplicationWindow {
         function onOrden(que, v) {
             if (que === "alternar") win.alternar()
             else if (que === "seguir") { if (!win.sonando) win.alternar() }
-            else if (que === "pausa") medio.pause()
-            else if (que === "parar") medio.stop()
+            else if (que === "pausa") win.usaGst ? Puente.pausarAudio() : medio.pause()
+            else if (que === "parar") win.usaGst ? Puente.detenerAudio() : medio.stop()
             else if (que === "siguiente") win.siguiente(false)
             else if (que === "anterior") win.anterior()
-            else if (que === "mover") win.mover(medio.position + v)
+            else if (que === "mover") win.mover(win.posActual + v)
             else if (que === "ir") win.mover(v)
             else if (que === "volumen") win.volumen = Math.max(0, Math.min(1, v))
             else if (que === "aleatorio") win.aleatorio = v > 0
@@ -235,13 +270,28 @@ ApplicationWindow {
             else if (que === "mostrar") { win.show(); win.raise(); win.requestActivate(); Qt.callLater(win.cristal) }
             else if (que === "salir") Qt.quit()
         }
+        function onReproduccionEstado(est) { win.gstEstado = est; win.publicar() }
+        function onReproduccionPosicion(ms) {
+            win.gstPos = ms
+            Puente.avanzar(ms)
+            if (Math.abs(ms - win.avance) >= 500) win.avance = ms
+        }
+        function onReproduccionDuracion(ms) { win.gstDur = ms; win.fallos = 0; win.publicar() }
+        function onReproduccionTerminada() { win.siguiente(true) }
+        function onReproduccionError(msg) {
+            win.avisar("No se pudo reproducir " + (win.actual ? win.actual.t : "el archivo"))
+            if (++win.fallos < Math.min(5, win.cola.length)) Qt.callLater(win.siguiente, false)
+        }
+        function onEqCambiado(json) { win.eqDatos = JSON.parse(json) }
     }
 
     onClosing: (e) => { guardarYa(); if (!sonando) Qt.quit() }
     Component.onCompleted: {
+        eqDatos = JSON.parse(Puente.eqCargar())
         var d = JSON.parse(Puente.cargar()), f = {}
         d.favoritos.forEach(p => f[p] = true)
         favs = f; listas = d.listas; carpetas = d.carpetas; volumen = d.volumen; aleatorio = d.aleatorio; repetir = d.repetir; ultima = d.ultima; vistaGrande = d.vista_grande
+        if (usaGst) Puente.fijarVolumenAudio(volumen)
         var antes = JSON.parse(Puente.previas()), m = {}
         if (antes.length) {
             antes.forEach(c => m[c.p] = c)
@@ -295,6 +345,7 @@ ApplicationWindow {
     readonly property string iCola: "M4 6 H20 M4 12 H20 M4 18 H13"
     readonly property string iCora: "M12 20 C4 15 2.5 11.5 2.5 8.8 C2.5 6 4.6 4 7.2 4 C9.2 4 11 5.2 12 7 C13 5.2 14.8 4 16.8 4 C19.4 4 21.5 6 21.5 8.8 C21.5 11.5 20 15 12 20 Z"
     readonly property string iNota: "M9 17.5 A3 2.6 0 1 1 7.5 15.3 V5 L19 3 V15.5 A3 2.6 0 1 1 17.5 13.3 V7 L9 8.5 Z"
+    readonly property string iEq: "M6 4 V20 M12 4 V20 M18 4 V20 M4 14 H8 M10 8 H14 M16 15 H20"
 
     component Capsulita: AbstractButton {     // botón pequeño de la cápsula del álbum
         id: cp
@@ -482,7 +533,11 @@ ApplicationWindow {
 
         MouseArea {
             anchors.fill: parent
-            DragHandler { target: null; onActiveChanged: if (active) win.startSystemMove() }
+            DragHandler {
+                target: null
+                grabPermissions: PointerHandler.TakeOverForbidden
+                onActiveChanged: if (active) win.startSystemMove()
+            }
             onDoubleClicked: win.maxed ? win.showNormal() : win.showMaximized()
         }
         Semaforo { z: 30; x: win.derecha ? marco.width - width - 16 : 18; y: 17 }
@@ -503,7 +558,7 @@ ApplicationWindow {
                     leftPadding: 14
                     background: Rectangle { implicitHeight: 32; radius: 16; color: win.suave; border.color: campoBusca.activeFocus ? win.acento : win.linea }
                     onTextChanged: {
-                        if (text && (win.vista === "carpetas")) win.vista = "canciones"
+                        if (text && (win.vista === "carpetas" || win.vista === "ecualizador")) win.vista = "canciones"
                         win.busca = text
                     }
                     Keys.onEscapePressed: { text = ""; focus = false }
@@ -527,6 +582,7 @@ ApplicationWindow {
                     }
                 }
                 Entrada { text: "Lista nueva"; d: "M12 5 V19 M5 12 H19"; onClicked: elegirLista.para(null) }
+                Entrada { text: "Ecualizador"; d: win.iEq; sel: win.vista === "ecualizador"; onClicked: win.ir("ecualizador") }
                 Entrada { text: "Carpetas de música"; d: "M3 6 H9 L11 8 H21 V19 H3 Z"; sel: win.vista === "carpetas"; onClicked: win.ir("carpetas") }
                 // cerrar la ventana deja la música sonando; esto la detiene y cierra del todo
                 Entrada { text: "Salir de Música"; d: "M12 3 V12 M7 6 A8 8 0 1 0 17 6"; onClicked: { win.guardarYa(); Qt.quit() } }
@@ -556,14 +612,14 @@ ApplicationWindow {
                     Label { Layout.fillWidth: true; text: win.encabezado; color: win.texto; font.pixelSize: 28; font.weight: Font.ExtraBold; elide: Text.ElideRight }
                     Label {
                         Layout.fillWidth: true; color: win.sub; font.pixelSize: 13; elide: Text.ElideRight
-                        visible: win.vista !== "carpetas"
+                        visible: win.vista !== "carpetas" && win.vista !== "ecualizador"
                         readonly property int n: win.esRejilla ? win.fichas.length : win.visibles.length
                         text: (win.vista === "album" ? win.detalle.split("\u001f")[1] + " · " : "") + n + " "
                             + (win.vista === "albumes" ? (n === 1 ? "álbum" : "álbumes") : win.vista === "artistas" ? (n === 1 ? "artista" : "artistas") : (n === 1 ? "canción" : "canciones"))
                     }
                 }
-                Boton { visible: !win.esRejilla && win.vista !== "carpetas"; enabled: win.visibles.length > 0; principal: true; text: "▶  Reproducir"; onClicked: win.tocarLista(win.visibles, 0, false) }
-                Boton { visible: !win.esRejilla && win.vista !== "carpetas"; enabled: win.visibles.length > 0; text: "Aleatorio"; onClicked: win.tocarLista(win.visibles, -1, true) }
+                Boton { visible: !win.esRejilla && win.vista !== "carpetas" && win.vista !== "ecualizador"; enabled: win.visibles.length > 0; principal: true; text: "▶  Reproducir"; onClicked: win.tocarLista(win.visibles, 0, false) }
+                Boton { visible: !win.esRejilla && win.vista !== "carpetas" && win.vista !== "ecualizador"; enabled: win.visibles.length > 0; text: "Aleatorio"; onClicked: win.tocarLista(win.visibles, -1, true) }
                 Boton { visible: win.vista === "lista"; text: "Borrar lista"; onClicked: win.borrarLista(win.detalle) }
                 Item { visible: win.derecha; Layout.preferredWidth: 62 }
             }
@@ -581,7 +637,7 @@ ApplicationWindow {
                 ListView {
                     id: listaCanciones
                     anchors.fill: parent
-                    visible: !win.esRejilla && win.vista !== "carpetas"
+                    visible: !win.esRejilla && win.vista !== "carpetas" && win.vista !== "ecualizador"
                     clip: true; spacing: 2
                     model: win.visibles
                     reuseItems: true
@@ -675,6 +731,26 @@ ApplicationWindow {
                     }
                 }
 
+                EcualizadorVista {
+                    anchors.fill: parent
+                    visible: win.vista === "ecualizador"
+                    eq: win.eqDatos
+                    texto: win.texto
+                    sub: win.sub
+                    suave: win.suave
+                    linea: win.linea
+                    acento: win.acento
+                    oscuro: win.oscuro
+                    onFijarActivo: (a) => Puente.eqFijarActivo(a)
+                    onFijarPreamp: (db) => Puente.eqFijarPreamp(db)
+                    onFijarAutoPreamp: (ap) => Puente.eqFijarAutoPreamp(ap)
+                    onFijarBanda: (i, db) => Puente.eqFijarBanda(i, db)
+                    onAplicarPreset: (n) => Puente.eqAplicarPreset(n)
+                    onGuardarPreset: (n) => Puente.eqGuardarPreset(n)
+                    onBorrarPreset: (n) => Puente.eqBorrarPreset(n)
+                    onReiniciar: () => Puente.eqReiniciar()
+                }
+
                 ColumnLayout {   // carpetas
                     width: parent.width; spacing: 8
                     visible: win.vista === "carpetas"
@@ -701,7 +777,7 @@ ApplicationWindow {
 
                 Column {   // vacío
                     anchors.centerIn: parent; spacing: 12
-                    visible: win.vista !== "carpetas" && (win.esRejilla ? win.fichas.length === 0 : win.visibles.length === 0)
+                    visible: win.vista !== "carpetas" && win.vista !== "ecualizador" && (win.esRejilla ? win.fichas.length === 0 : win.visibles.length === 0)
                     BusyIndicator { anchors.horizontalCenter: parent.horizontalCenter; running: win.leyendo; visible: running }
                     Icono { anchors.horizontalCenter: parent.horizontalCenter; visible: !win.leyendo; d: win.iNota; tinta: win.sub; scale: 2; height: 48 }
                     Label {
@@ -757,6 +833,7 @@ ApplicationWindow {
                         Label { visible: win.repetir === 2; anchors.right: parent.right; anchors.top: parent.top; text: "1"; color: win.acento; font.pixelSize: 11; font.weight: Font.Bold }
                     }
                     Redondo { d: win.iCola; relleno: false; activo: colaPanel.abierta; Accessible.name: "Cola"; onClicked: colaPanel.abierta = !colaPanel.abierta }
+                    Redondo { d: win.iEq; relleno: false; activo: win.vista === "ecualizador" || !!win.eqDatos.enabled; Accessible.name: "Ecualizador"; onClicked: { grande.abierta = false; win.ir(win.vista === "ecualizador" ? "canciones" : "ecualizador") } }
                     Barra { Layout.preferredWidth: 84; visible: barra.width > 720; from: 0; to: 1; value: win.volumen; onMoved: win.volumen = value }
                 }
             }

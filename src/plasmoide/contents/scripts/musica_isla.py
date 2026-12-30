@@ -22,6 +22,7 @@ from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import musica_biblioteca as biblioteca   # noqa: E402
+import musica_dsp as dsp                 # noqa: E402
 
 from cristal import KWinGlass, cristal_glass_default   # noqa: E402
 from opaco import Opaco                              # noqa: E402
@@ -132,6 +133,12 @@ class Puente(QObject):
     vistas = pyqtSignal(list)               # carpetas que hay que vigilar
     cambiada = pyqtSignal()                 # algo cambió en el disco y el aviso del sistema no llegó
     nivel = pyqtSignal(float)               # golpe de los graves, 0…1, para que el fondo baile
+    reproduccionEstado = pyqtSignal(str)
+    reproduccionPosicion = pyqtSignal(float)
+    reproduccionDuracion = pyqtSignal(float)
+    reproduccionTerminada = pyqtSignal()
+    reproduccionError = pyqtSignal(str)
+    eqCambiado = pyqtSignal(str)
 
     def __init__(self):
         super().__init__()
@@ -154,6 +161,17 @@ class Puente(QObject):
             pass
         self._justo = equipo_modesto() or perfil_ligero()
         self._oye, self._pico, self._antes = False, 0.02, 0.0
+        self._eq_state = dsp.load_eq_state()
+        self._eq_save_timer = QTimer(self, interval=250, singleShot=True)
+        self._eq_save_timer.timeout.connect(lambda: dsp.save_eq_state(self._eq_state))
+        self._motor_gst = dsp.MotorAudioGst(self)
+        self._motor_gst.configurar_eq(self._eq_state)
+        self._motor_gst.estadoCambiado.connect(self.reproduccionEstado)
+        self._motor_gst.posicionCambiada.connect(self.reproduccionPosicion)
+        self._motor_gst.duracionCambiada.connect(self.reproduccionDuracion)
+        self._motor_gst.terminado.connect(self.reproduccionTerminada)
+        self._motor_gst.errorAudio.connect(self.reproduccionError)
+        self._motor_gst.nivelAudio.connect(self.nivel)
         # la app sigue abierta de fondo: si llegan canciones a tus carpetas, aparecen solas
         self.vigia = QFileSystemWatcher(self)
         self.repaso = QTimer(self, interval=1200, singleShot=True)
@@ -330,9 +348,153 @@ class Puente(QObject):
         return biblioteca.animada(ruta)
 
     # ---------- el sonido, para el fondo ----------
+    @pyqtProperty(bool, constant=True)
+    def motorGst(self):
+        return self._motor_gst.disponible
+
+    @pyqtSlot(str, bool)
+    def reproducirUri(self, uri, tocar):
+        self._motor_gst.cargar_y_tocar(uri, tocar)
+
+    @pyqtSlot()
+    def pausarAudio(self):
+        self._motor_gst.pausar()
+
+    @pyqtSlot()
+    def reanudarAudio(self):
+        self._motor_gst.reanudar()
+
+    @pyqtSlot()
+    def detenerAudio(self):
+        self._motor_gst.detener()
+
+    @pyqtSlot(float)
+    def buscarAudio(self, ms):
+        self._motor_gst.buscar(ms)
+
+    @pyqtSlot(float)
+    def fijarVolumenAudio(self, v):
+        self._motor_gst.set_volumen(v)
+
+    # ---------- ecualizador ----------
+    def _eq_detectar_preset(self):
+        bandas = self._eq_state["bands"]
+        for p in dsp.BUILTIN_PRESETS:
+            if [round(float(x), 1) for x in p["bandas"]] == [round(float(x), 1) for x in bandas]:
+                return p["nombre"]
+        for nombre, p in (self._eq_state.get("customPresets") or {}).items():
+            if [round(float(x), 1) for x in p.get("bandas", [])] == [round(float(x), 1) for x in bandas]:
+                return nombre
+        return "Personalizado"
+
+    def _eq_payload(self):
+        bands = self._eq_state["bands"]
+        preamp = float(self._eq_state.get("preamp", 0.0))
+        auto_pre = bool(self._eq_state.get("autoPreamp", False))
+        enabled = bool(self._eq_state.get("enabled", False))
+        return json.dumps({
+            "enabled": enabled,
+            "preamp": preamp,
+            "autoPreamp": auto_pre,
+            "effectivePreamp": dsp.effective_preamp_db(bands, preamp, auto_pre),
+            "bands": bands,
+            "preset": self._eq_detectar_preset(),
+            "presets": dsp.BUILTIN_PRESETS,
+            "customPresets": self._eq_state.get("customPresets") or {},
+            "freqs": list(dsp.BAND_FREQS),
+            "labels": list(dsp.BAND_LABELS),
+            "minDb": dsp.MIN_GAIN_DB,
+            "maxDb": dsp.MAX_GAIN_DB,
+            "minPreamp": dsp.MIN_PREAMP_DB,
+            "maxPreamp": dsp.MAX_PREAMP_DB,
+            "curve": dsp.compute_eq_curve_db(bands, preamp, auto_pre, enabled),
+        })
+
+    def _eq_actualizar(self):
+        self._eq_state["preset"] = self._eq_detectar_preset()
+        self._motor_gst.configurar_eq(self._eq_state)
+        self._eq_save_timer.start()
+        self.eqCambiado.emit(self._eq_payload())
+
+    def eq_guardar_ahora(self):
+        if self._eq_save_timer.isActive():
+            self._eq_save_timer.stop()
+            dsp.save_eq_state(self._eq_state)
+
+    @pyqtSlot(result=str)
+    def eqCargar(self):
+        return self._eq_payload()
+
+    @pyqtSlot(bool)
+    def eqFijarActivo(self, activo):
+        self._eq_state["enabled"] = bool(activo)
+        self._eq_actualizar()
+
+    @pyqtSlot(float)
+    def eqFijarPreamp(self, preamp):
+        self._eq_state["preamp"] = round(max(dsp.MIN_PREAMP_DB, min(dsp.MAX_PREAMP_DB, float(preamp))), 1)
+        self._eq_actualizar()
+
+    @pyqtSlot(bool)
+    def eqFijarAutoPreamp(self, auto_pre):
+        self._eq_state["autoPreamp"] = bool(auto_pre)
+        self._eq_actualizar()
+
+    @pyqtSlot(int, float)
+    def eqFijarBanda(self, indice, ganancia):
+        if 0 <= indice < len(dsp.BAND_FREQS):
+            val = round(max(dsp.MIN_GAIN_DB, min(dsp.MAX_GAIN_DB, float(ganancia))), 1)
+            self._eq_state["bands"][indice] = val
+            self._eq_actualizar()
+
+    @pyqtSlot(str)
+    def eqAplicarPreset(self, nombre):
+        for p in dsp.BUILTIN_PRESETS:
+            if p["nombre"] == nombre:
+                self._eq_state["bands"] = [float(x) for x in p["bandas"]]
+                self._eq_state["preamp"] = float(p.get("preamp", 0.0))
+                self._eq_actualizar()
+                return
+        custom = (self._eq_state.get("customPresets") or {}).get(nombre)
+        if custom:
+            self._eq_state["bands"] = [float(x) for x in custom.get("bandas", [0.0] * len(dsp.BAND_FREQS))]
+            self._eq_state["preamp"] = float(custom.get("preamp", self._eq_state.get("preamp", 0.0)))
+            self._eq_actualizar()
+
+    @pyqtSlot(str)
+    def eqGuardarPreset(self, nombre):
+        limpio = nombre.strip()
+        if not limpio:
+            return
+        if any(p["nombre"].casefold() == limpio.casefold() for p in dsp.BUILTIN_PRESETS):
+            return
+        custom = dict(self._eq_state.get("customPresets") or {})
+        custom[limpio] = {
+            "preamp": float(self._eq_state.get("preamp", 0.0)),
+            "bandas": [float(x) for x in self._eq_state["bands"]],
+        }
+        self._eq_state["customPresets"] = custom
+        self._eq_actualizar()
+
+    @pyqtSlot(str)
+    def eqBorrarPreset(self, nombre):
+        custom = dict(self._eq_state.get("customPresets") or {})
+        if nombre in custom:
+            del custom[nombre]
+            self._eq_state["customPresets"] = custom
+            self._eq_actualizar()
+
+    @pyqtSlot()
+    def eqReiniciar(self):
+        self._eq_state["bands"] = [0.0] * len(dsp.BAND_FREQS)
+        self._eq_state["preamp"] = 0.0
+        self._eq_actualizar()
+
     @pyqtSlot(bool)
     def escuchar(self, si):
         self._oye = si
+        if self._motor_gst.disponible:
+            self._motor_gst.escuchar_nivel(si)
 
     def oir(self, buf):
         """Mide los graves de lo que está sonando. Solo mientras hay un fondo que lo use."""
@@ -616,7 +778,7 @@ def main():
                         "No se pudo abrir. Instala qt6-qtmultimedia."], check=False)
         return 1
     ventana = motor.rootObjects()[0]
-    puente.oido = oido(ventana, puente)
+    puente.oido = None if puente.motorGst else oido(ventana, puente)
     icono = bandeja(app, puente)
 
     def otro():
@@ -631,7 +793,7 @@ def main():
             puente.recibir(rutas)
         s.readyRead.connect(atender)
     servidor.newConnection.connect(otro)
-    app.aboutToQuit.connect(lambda: ventana.metaObject().invokeMethod(ventana, "guardarYa"))
+    app.aboutToQuit.connect(lambda: (ventana.metaObject().invokeMethod(ventana, "guardarYa"), puente.eq_guardar_ahora(), puente.detenerAudio()))
     if archivos:
         puente.recibir(archivos)
     QTimer.singleShot(80, lambda: ventana.metaObject().invokeMethod(ventana, "cristal"))
