@@ -127,12 +127,30 @@ Window {
         filterByActivity: true
         onLauncherListChanged: if (dock.loaded) exec.run(dock.script("set " + dock.q(launcherList.join(","))))
     }
+    readonly property var _dodgeScr: dock.targetScreen || dock.screen
+    readonly property rect dodgeScreenRect: _dodgeScr && _dodgeScr.geometry !== undefined
+        ? _dodgeScr.geometry
+        : Qt.rect(_dodgeScr ? _dodgeScr.virtualX : Screen.virtualX,
+                  _dodgeScr ? _dodgeScr.virtualY : Screen.virtualY,
+                  _dodgeScr ? _dodgeScr.width : Screen.width,
+                  _dodgeScr ? _dodgeScr.height : Screen.height)
     Loader { id: maxInfo; source: "Maximized.qml" }
     Binding {
         target: maxInfo.item
         when: maxInfo.item !== null
         property: "screenRect"
-        value: dock.screen ? dock.screen.geometry : Qt.rect(Screen.virtualX, Screen.virtualY, Screen.width, Screen.height)
+        value: dock.dodgeScreenRect
+    }
+    Binding {
+        target: maxInfo.item
+        when: maxInfo.item !== null
+        property: "dodgeRect"
+        value: Qt.rect(
+            Math.round(dock.dodgeScreenRect.x + dock.restX - 10),
+            Math.round(dock.dodgeScreenRect.y + dock.dodgeScreenRect.height - dock.slabH - 8),
+            Math.round(dock.restW + 20),
+            Math.round(dock.slabH + 8)
+        )
     }
     readonly property bool maximized: maxInfo.item !== null && maxInfo.item.any
 
