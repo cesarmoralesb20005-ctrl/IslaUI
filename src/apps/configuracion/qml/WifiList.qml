@@ -9,13 +9,25 @@ Column {
     id: w
     spacing: 14
     property bool hasWifi: Theme.hasWifi
-    property bool on: hasWifi && Backend.run("nmcli", ["radio", "wifi"]).trim() === "enabled"
+    property bool on: false
+    property bool probed: false
     property var eths: []
     property var ethProfiles: []
     property var nets: []
     property var known: []
     property int scanId: -1
     property int actId: -1
+    property int devId: -1
+    property int connId: -1
+    property int radioId: -1
+    property int wifiToggleId: -1
+    property int ethGen: 0
+    property int ethPending: 0
+    property var ethBatch: []
+    property var ethShowJobs: ({})
+    property bool wantWifiRescan: false
+    property bool pendingScan: false
+    property bool queuedRescanWifi: false
     property string busy: ""
     property string msg: ""
 
@@ -30,12 +42,7 @@ Column {
         out.push(cur)
         return out
     }
-    function readDeviceShow(dev) {
-        var out = Backend.run("nmcli", [
-            "-t", "-f",
-            "GENERAL.STATE,GENERAL.CONNECTION,GENERAL.HWADDR,WIRED-PROPERTIES.CARRIER,CAPABILITIES.SPEED,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS",
-            "device", "show", dev
-        ])
+    function parseDeviceShow(dev, out) {
         var info = { dev: dev, active: false, conn: "", mac: "", carrier: false, speed: "", ip4: "", gateway: "", dns: [] }
         out.split("\n").forEach(function (l) {
             if (!l) return
@@ -55,24 +62,35 @@ Column {
         info.dnsText = info.dns.join(", ")
         return info
     }
+    function metaScanning() {
+        return devId !== -1 || connId !== -1 || radioId !== -1 || ethPending > 0
+    }
+    function maybeStartWifiScan() {
+        if (devId !== -1 || radioId !== -1) return
+        if (!hasWifi || !on) { nets = []; return }
+        if (scanId === -1)
+            scanId = Backend.runAsync("nmcli", ["-t", "-f", "IN-USE,SSID,SECURITY,SIGNAL", "device", "wifi", "list", "--rescan", wantWifiRescan ? "auto" : "no"])
+    }
+    function maybeFinishBatch() {
+        if (metaScanning()) return
+        probed = true
+        if (pendingScan) {
+            var rescan = queuedRescanWifi
+            pendingScan = false
+            queuedRescanWifi = false
+            scan(rescan)
+        }
+    }
     function scan(rescanWifi) {
-        var devsRaw = Backend.run("nmcli", ["-t", "-f", "DEVICE,TYPE,STATE", "device"]).split("\n").map(splitT)
-        var wifiFound = false, ethList = []
-        devsRaw.forEach(function (d) {
-            if (d[1] === "wifi") wifiFound = true
-            else if (d[1] === "ethernet" && d[2] !== "unmanaged" && d[0]) ethList.push(readDeviceShow(d[0]))
-        })
-        hasWifi = wifiFound
-        Theme.hasWifi = wifiFound
-        Theme.hasEthernet = ethList.length > 0
-        eths = ethList
-
-        var conns = Backend.run("nmcli", ["-t", "-f", "NAME,TYPE,DEVICE", "connection", "show"]).split("\n").map(splitT)
-        known = conns.filter(p => p[1] === "802-11-wireless").map(p => p[0])
-        ethProfiles = conns.filter(p => p[1] === "802-3-ethernet").map(p => ({ name: p[0], active: !!(p[2] && p[2] !== "--") }))
-
-        if (!wifiFound || !on) { nets = []; return }
-        scanId = Backend.runAsync("nmcli", ["-t", "-f", "IN-USE,SSID,SECURITY,SIGNAL", "device", "wifi", "list", "--rescan", rescanWifi ? "auto" : "no"])
+        if (metaScanning()) {
+            pendingScan = true
+            if (rescanWifi) queuedRescanWifi = true
+            return
+        }
+        wantWifiRescan = !!rescanWifi
+        devId = Backend.runAsync("nmcli", ["-t", "-f", "DEVICE,TYPE,STATE", "device"])
+        connId = Backend.runAsync("nmcli", ["-t", "-f", "NAME,TYPE,DEVICE", "connection", "show"])
+        radioId = Backend.runAsync("nmcli", ["radio", "wifi"])
     }
     function toggleEth(d) {
         if (!d || busy) return
@@ -95,17 +113,92 @@ Column {
     Connections {
         target: Backend
         function onProcessFinished(id, code, out) {
-            if (id === w.scanId) {
-                var seen = {}, list = []
-                out.split("\n").forEach(function (l) {
-                    var p = w.splitT(l)
-                    if (p.length < 4 || !p[1] || seen[p[1]]) return
-                    seen[p[1]] = 1
-                    list.push({ active: p[0] === "*", ssid: p[1], secure: p[2] !== "" && p[2] !== "--", signal: parseInt(p[3]) || 0 })
-                })
-                list.sort((a, b) => (b.active - a.active) || (b.signal - a.signal))
-                w.nets = list
+            if (id === w.devId) {
+                w.devId = -1
+                if (code === 0) {
+                    var devsRaw = out.split("\n").map(w.splitT)
+                    var wifiFound = false, ethDevs = []
+                    devsRaw.forEach(function (d) {
+                        if (d[1] === "wifi") wifiFound = true
+                        else if (d[1] === "ethernet" && d[2] !== "unmanaged" && d[0]) ethDevs.push(d[0])
+                    })
+                    w.hasWifi = wifiFound
+                    Theme.hasWifi = wifiFound
+                    if (!wifiFound) { w.on = false; w.nets = [] }
+
+                    w.ethGen += 1
+                    w.ethShowJobs = ({})
+                    if (ethDevs.length === 0) {
+                        w.ethPending = 0
+                        w.ethBatch = []
+                        Theme.hasEthernet = false
+                        w.eths = []
+                    } else {
+                        var batch = new Array(ethDevs.length)
+                        var jobs = ({})
+                        var gen = w.ethGen
+                        w.ethBatch = batch
+                        w.ethPending = ethDevs.length
+                        for (var i = 0; i < ethDevs.length; i++) {
+                            var dev = ethDevs[i]
+                            var jid = Backend.runAsync("nmcli", [
+                                "-t", "-f",
+                                "GENERAL.STATE,GENERAL.CONNECTION,GENERAL.HWADDR,WIRED-PROPERTIES.CARRIER,CAPABILITIES.SPEED,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS",
+                                "device", "show", dev
+                            ])
+                            jobs[jid] = { dev: dev, idx: i, gen: gen }
+                        }
+                        w.ethShowJobs = jobs
+                    }
+                }
+                w.maybeStartWifiScan()
+                w.maybeFinishBatch()
+            } else if (w.ethShowJobs[id] !== undefined) {
+                var meta = w.ethShowJobs[id]
+                delete w.ethShowJobs[id]
+                if (meta.gen === w.ethGen) {
+                    w.ethBatch[meta.idx] = w.parseDeviceShow(meta.dev, code === 0 ? out : "")
+                    w.ethPending -= 1
+                    if (w.ethPending <= 0) {
+                        w.eths = w.ethBatch
+                        Theme.hasEthernet = w.eths.length > 0
+                        w.maybeFinishBatch()
+                    }
+                }
+            } else if (id === w.connId) {
+                w.connId = -1
+                if (code === 0) {
+                    var conns = out.split("\n").map(w.splitT)
+                    w.known = conns.filter(p => p[1] === "802-11-wireless").map(p => p[0])
+                    w.ethProfiles = conns.filter(p => p[1] === "802-3-ethernet").map(p => ({ name: p[0], active: !!(p[2] && p[2] !== "--") }))
+                }
+                w.maybeFinishBatch()
+            } else if (id === w.radioId) {
+                w.radioId = -1
+                if (w.wifiToggleId === -1)
+                    w.on = w.hasWifi && code === 0 && out.trim() === "enabled"
+                w.maybeStartWifiScan()
+                w.maybeFinishBatch()
+            } else if (id === w.scanId) {
+                w.scanId = -1
+                if (code === 0) {
+                    var seen = {}, list = []
+                    out.split("\n").forEach(function (l) {
+                        var p = w.splitT(l)
+                        if (p.length < 4 || !p[1] || seen[p[1]]) return
+                        seen[p[1]] = 1
+                        list.push({ active: p[0] === "*", ssid: p[1], secure: p[2] !== "" && p[2] !== "--", signal: parseInt(p[3]) || 0 })
+                    })
+                    list.sort((a, b) => (b.active - a.active) || (b.signal - a.signal))
+                    w.nets = list
+                }
+            } else if (id === w.wifiToggleId) {
+                w.wifiToggleId = -1
+                if (code !== 0)
+                    w.msg = "No se pudo cambiar el estado del Wi‑Fi: " + out.trim().split("\n").pop()
+                scanDelay.restart()
             } else if (id === w.actId) {
+                w.actId = -1
                 w.busy = ""
                 w.msg = code === 0 ? "" : "No se pudo completar la acción: " + out.trim().split("\n").pop()
                 w.scan(false)
@@ -113,7 +206,7 @@ Column {
         }
     }
     Component.onCompleted: scan(true)
-    Timer { interval: 5000; running: w.visible && (w.on || w.eths.length > 0); repeat: true; onTriggered: w.scan(false) }
+    Timer { interval: 5000; running: w.visible; repeat: true; onTriggered: w.scan(false) }
 
     // ================= ETHERNET =================
     Label { visible: w.eths.length > 0 && w.hasWifi; text: "Ethernet"; color: Theme.text; font.weight: Font.DemiBold; leftPadding: 6 }
@@ -196,10 +289,12 @@ Column {
             sub: w.on ? (w.nets.length && w.nets[0].active ? "Conectado a " + w.nets[0].ssid : "Activado") : "Desactivado"
             GSwitch {
                 checked: w.on
+                enabled: w.wifiToggleId === -1
                 onToggled: {
-                    Backend.run("nmcli", ["radio", "wifi", checked ? "on" : "off"])
                     w.on = checked
-                    scanDelay.start()
+                    if (!checked) w.nets = []
+                    w.wifiToggleId = Backend.runAsync("nmcli", ["radio", "wifi", checked ? "on" : "off"])
+                    scanDelay.restart()
                 }
             }
         }
@@ -208,7 +303,7 @@ Column {
 
     Card {
         width: parent.width
-        visible: !w.hasWifi && w.eths.length === 0
+        visible: w.probed && !w.hasWifi && w.eths.length === 0
         TextRow {
             width: parent.width; first: true
             icon: "g-ethernet-off"
